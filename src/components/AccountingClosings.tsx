@@ -10,9 +10,10 @@ import {ResponsibleWorkloadModal} from './ResponsibleWorkloadModal';
 import {ClosingSectorTabs,hasSectorAccess} from './ClosingSectorTabs';
 import {PayrollInput} from './PayrollClosings';
 import {AccountingMonthInput,parseMonthValue} from './AccountingMonthInput';
+import {AccountingPriorityInput} from './AccountingPriorityInput';
 import {useCompetenceCalendar} from './useCompetenceCalendar';
 import {TableSkeleton,ButtonSpinner} from './LoadingSkeleton';
-import {ACCOUNTING_API_VERSION,accountingYear,accountingMonth,NOT_CLIENT} from '../config/accountingColumns';
+import {ACCOUNTING_API_VERSION,accountingYear,accountingMonth,NOT_CLIENT,parseAccountingPriority,priorityRank} from '../config/accountingColumns';
 import {resolveColumnKey} from '../config/payrollColumns';
 import {visibilitySummary, MONTH_NAMES} from '../config/columnVisibility';
 import {exportToCsv} from '../utils/exportCsv';
@@ -41,12 +42,12 @@ export function AccountingClosings({currentView,onNavigate,currentUser,onLogout}
   const latestYear=new Date(Date.UTC(latestPeriod.getUTCFullYear(),latestPeriod.getUTCMonth()+1,1)).getUTCFullYear();
   const [rows,setRows]=useState<Row[]>([]);const [columns,setColumns]=useState<any[]>([]);const [users,setUsers]=useState<any[]>([]);
   const [loading,setLoading]=useState(true);const [error,setError]=useState('');const [pending,setPending]=useState(0);
-  const [search,setSearch]=useState('');const [situation,setSituation]=useState('ALL');const [statusFilter,setStatusFilter]=useState<'ALL'|'COMPLETED'|'IN_PROGRESS'|'PENDING'>('ALL');const [responsibleFilter,setResponsibleFilter]=useState('ALL');const [regime,setRegime]=useState('ALL');const [groupFilter,setGroupFilter]=useState('ALL');const [certFilter,setCertFilter]=useState('ALL');
+  const [search,setSearch]=useState('');const [situation,setSituation]=useState('ALL');const [statusFilter,setStatusFilter]=useState<'ALL'|'COMPLETED'|'IN_PROGRESS'|'PENDING'>('ALL');const [responsibleFilter,setResponsibleFilter]=useState('ALL');const [regime,setRegime]=useState('ALL');const [groupFilter,setGroupFilter]=useState('ALL');const [certFilter,setCertFilter]=useState('ALL');const [priorityFilter,setPriorityFilter]=useState<'ALL'|'HAS_PRIORITY'|'3'|'2'|'1'|'NONE'>('ALL');
   const [monthStatusFilter,setMonthStatusFilter]=useState<'ALL'|'DONE'|'DOC_REDE'|'SEM_MOVIMENTO'|'COBRANCA'|'PENDING'>('ALL');
   const [breakdownMonth,setBreakdownMonth]=useState<number|'ALL'>('ALL');
   const [columnFilters,setColumnFilters]=useState<Record<string,string>>({});
   const [openHeaderFilter,setOpenHeaderFilter]=useState<string|null>(null);
-  const [sort,setSort]=useState<{key:'code'|'name'|'groupName';asc:boolean}>({key:'code',asc:true});
+  const [sort,setSort]=useState<{key:'code'|'name'|'groupName'|'priority';asc:boolean}>({key:'code',asc:true});
   const [selectedCompanyIds,setSelectedCompanyIds]=useState<string[]>([]);
   const [bulkAssignOpen,setBulkAssignOpen]=useState(false);
   const [bulkToast,setBulkToast]=useState<string|null>(null);
@@ -261,12 +262,29 @@ export function AccountingClosings({currentView,onNavigate,currentUser,onLogout}
       }
     }
 
-    return match && matchCert && matchMonthStatus && matchColumnFilters &&(situation==='ALL'||(situation==='LEFT'?left(company):!left(company)))&&(statusFilter==='ALL'||row.calculatedStatus===statusFilter)&&(responsibleFilter==='ALL'||(responsibleFilter==='UNASSIGNED'?!responsible(company)?.userId:responsible(company)?.userId===responsibleFilter))&&(regime==='ALL'||company.taxRegime===regime)&&(groupFilter==='ALL'||company.groupName===groupFilter);
+    const rowPriority = parseAccountingPriority(row.columnsData?.cont_prioridade).level;
+    const matchPriority =
+      priorityFilter === 'ALL' ||
+      (priorityFilter === 'HAS_PRIORITY' && rowPriority !== '') ||
+      (priorityFilter === 'NONE' && rowPriority === '') ||
+      rowPriority === priorityFilter;
+
+    return match && matchCert && matchMonthStatus && matchColumnFilters && matchPriority &&(situation==='ALL'||(situation==='LEFT'?left(company):!left(company)))&&(statusFilter==='ALL'||row.calculatedStatus===statusFilter)&&(responsibleFilter==='ALL'||(responsibleFilter==='UNASSIGNED'?!responsible(company)?.userId:responsible(company)?.userId===responsibleFilter))&&(regime==='ALL'||company.taxRegime===regime)&&(groupFilter==='ALL'||company.groupName===groupFilter);
   }).sort((a,b)=> {
+    if (sort.key === 'priority') {
+      const ra = priorityRank(a.columnsData?.cont_prioridade);
+      const rb = priorityRank(b.columnsData?.cont_prioridade);
+      // Empresas sem prioridade (0) sempre ficam por último, em qualquer direção de ordenação
+      if (ra === 0 && rb === 0) return compareCodes(a.company.code, b.company.code, true);
+      if (ra === 0) return 1;
+      if (rb === 0) return -1;
+      if (ra !== rb) return sort.asc ? (rb - ra) : (ra - rb);
+      return compareCodes(a.company.code, b.company.code, true);
+    }
     if (sort.key === 'code') return compareCodes(a.company.code, b.company.code, sort.asc);
     if (sort.key === 'groupName') return String(a.company.groupName||'').localeCompare(String(b.company.groupName||''),'pt-BR',{numeric:true})*(sort.asc?1:-1);
     return String(a.company[sort.key]||'').localeCompare(String(b.company[sort.key]||''),'pt-BR',{numeric:true})*(sort.asc?1:-1);
-  }),[scopedRows,deferredSearch,situation,statusFilter,responsibleFilter,regime,groupFilter,certFilter,monthStatusFilter,breakdownMonth,columnFilters,sort,year,columns,latestPeriod]);
+  }),[scopedRows,deferredSearch,situation,statusFilter,responsibleFilter,regime,groupFilter,certFilter,priorityFilter,monthStatusFilter,breakdownMonth,columnFilters,sort,year,columns,latestPeriod]);
   const allFilteredSelected = filtered.length > 0 && filtered.every(r => selectedCompanyIds.includes(r.company.id));
   const handleToggleSelectAll = () => {
     if (allFilteredSelected) {
@@ -554,6 +572,14 @@ export function AccountingClosings({currentView,onNavigate,currentUser,onLogout}
           <option value="UNASSIGNED">Não atribuído</option>
           {contabilUsers.map(user=><option key={user.id} value={user.id}>{user.name||user.email}</option>)}
         </select>
+        <select className="closings-select" aria-label="Filtrar prioridade" value={priorityFilter} onChange={event=>setPriorityFilter(event.target.value as any)}>
+          <option value="ALL">Prioridade: Todas</option>
+          <option value="HAS_PRIORITY">Com prioridade (3 / 2 / 1)</option>
+          <option value="3">Nível 3</option>
+          <option value="2">Nível 2</option>
+          <option value="1">Nível 1</option>
+          <option value="NONE">Sem prioridade</option>
+        </select>
         <select className="closings-select" aria-label="Filtrar certificado digital" value={certFilter} onChange={event=>setCertFilter(event.target.value)}>
           <option value="ALL">Certificados: Todos</option>
           <option value="EXPIRING">Vencendo ou Vencidos</option>
@@ -563,6 +589,18 @@ export function AccountingClosings({currentView,onNavigate,currentUser,onLogout}
           <option value="HAS_CERT">Com certificado</option>
           <option value="NO_CERT">Sem certificado</option>
         </select>
+        {priorityFilter !== 'ALL' && (
+          <button
+            type="button"
+            className="filter-clear-pill"
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '4px 10px', borderRadius: '6px', background: 'rgba(239, 68, 68, 0.18)', border: '1px solid rgba(248, 113, 113, 0.45)', color: '#fecaca', fontSize: '12px', cursor: 'pointer', transition: 'all 0.2s' }}
+            onClick={() => setPriorityFilter('ALL')}
+            title="Remover filtro de prioridade"
+          >
+            <span>Prioridade: {priorityFilter === 'HAS_PRIORITY' ? 'Com prioridade' : priorityFilter === 'NONE' ? 'Sem prioridade' : `Nível ${priorityFilter}`}</span>
+            <X size={13} />
+          </button>
+        )}
         {statusFilter !== 'ALL' && (
           <button
             type="button"
@@ -796,6 +834,40 @@ export function AccountingClosings({currentView,onNavigate,currentUser,onLogout}
           const month = accountingMonth(column);
           const locked = !!month && Date.UTC(year, month - 1, 1) > latestPeriod.getTime();
           const colKey = resolveColumnKey(column) || column.id;
+          const isPriorityCol = colKey === 'cont_prioridade';
+
+          if (isPriorityCol) {
+            return (
+              <th key={column.id} style={{ minWidth: '195px' }} title="Clique para ordenar empresas por Prioridade (3 / 2 / 1)">
+                <div className="th-header-cell">
+                  <button
+                    className="payroll-sort-btn"
+                    onClick={() => setSort({ key: 'priority', asc: sort.key === 'priority' ? !sort.asc : true })}
+                  >
+                    {column.name}
+                    <span>{sort.key === 'priority' ? (sort.asc ? '▼ 3→1' : '▲ 1→3') : '⇅'}</span>
+                  </button>
+                  <ColumnHeaderFilter
+                    columnKey="col-cont_prioridade"
+                    label="Prioridade"
+                    activeFilter={priorityFilter}
+                    onFilterChange={val => setPriorityFilter(val as any)}
+                    openHeaderFilter={openHeaderFilter}
+                    setOpenHeaderFilter={setOpenHeaderFilter}
+                    options={[
+                      { value: 'ALL', label: 'Todas', count: scopedRows.length },
+                      { value: 'HAS_PRIORITY', label: 'Com prioridade', count: scopedRows.filter(r => parseAccountingPriority(r.columnsData?.cont_prioridade).level !== '').length },
+                      { value: '3', label: 'Nível 3', count: scopedRows.filter(r => parseAccountingPriority(r.columnsData?.cont_prioridade).level === '3').length },
+                      { value: '2', label: 'Nível 2', count: scopedRows.filter(r => parseAccountingPriority(r.columnsData?.cont_prioridade).level === '2').length },
+                      { value: '1', label: 'Nível 1', count: scopedRows.filter(r => parseAccountingPriority(r.columnsData?.cont_prioridade).level === '1').length },
+                      { value: 'NONE', label: 'Sem prioridade', count: scopedRows.filter(r => parseAccountingPriority(r.columnsData?.cont_prioridade).level === '').length },
+                    ]}
+                  />
+                </div>
+              </th>
+            );
+          }
+
           const activeColFilter = columnFilters[colKey] || 'ALL';
           const colOptions = computeColumnFilterOptions(scopedRows, r => r.columnsData?.[colKey]);
 
@@ -855,7 +927,7 @@ export function AccountingClosings({currentView,onNavigate,currentUser,onLogout}
         <td><span className={`status-badge ${left(company)?'pending':'completed'}`}>{left(company)?`Saiu em ${new Date(company.exitDate).toLocaleDateString('pt-BR',{timeZone:'UTC'})}`:'Ativa'}</span></td>
         <td><span className={`tax-regime-pill ${company.taxRegime==='SIMPLES_NACIONAL'||company.taxRegime==='SIMPLES_NACIONAL_HIBRIDO'?'simples':company.taxRegime?.includes('PRESUMIDO')?'presumido':company.taxRegime?.includes('REAL')?'real':company.taxRegime==='MEI'?'mei':''}`}>{formatRegimeLabel(company.taxRegime||'')}</span></td>
         {visibleColumns.map(column=>{if(column.isMonthsGroup){const values=column.months.map((monthColumn:any)=>row.columnsData[resolveColumnKey(monthColumn)||monthColumn.id]).filter((value:any)=>value!==NOT_CLIENT);const done=values.filter((value:any)=>['OK - FINALIZADO','SEM MOVIMENTO'].includes(parseMonthValue(value).status)).length;return <td key={column.id}><button type="button" className="accounting-months-button" onClick={()=>setMonthsClosingId(row.closingId)} aria-label={`Ver meses de ${company.name}`}><strong>Meses · {year}</strong><small>{values.length?`${done} / ${values.length} meses concluídos · abrir`:'Não é cliente no período · abrir'}</small></button></td>;}const key=resolveColumnKey(column)||column.id;const value=row.columnsData[key];const month=accountingMonth(column);const blocked=!!month&&Date.UTC(year,month-1,1)>latestPeriod.getTime();return <td key={column.id} className={month?`accounting-month ${monthClass(value)}`:''} title={blocked?'Esta competência abre no mês seguinte':value===NOT_CLIENT?'Definido pelas datas de obrigação e saída':undefined}>
-          {month&&value===NOT_CLIENT?<span className="obligation-btn na accounting-not-client">{NOT_CLIENT}</span>:month?<AccountingMonthInput value={value} disabled={!isRowEditable(row)||column.isEditable===false||blocked} onSave={next=>save(row,column,next)} ariaLabel={`${column.name} de ${company.name}`}/>:key==='cont_observacao'?<button className="copy-badge-btn" style={{background:value?'rgba(99,102,241,.15)':undefined}} title={value||'Observações Contábil'} onClick={()=>{setNotes({row,column});setNoteDraft(value||'');setNoteError('');}}>{value?String(value).slice(0,16)+(String(value).length>16?'...':''):'+ Obs'}</button>:<PayrollInput column={column} value={value} disabled={!isRowEditable(row)||column.isEditable===false||blocked} onSave={next=>save(row,column,next)}/>}
+          {month&&value===NOT_CLIENT?<span className="obligation-btn na accounting-not-client">{NOT_CLIENT}</span>:month?<AccountingMonthInput value={value} disabled={!isRowEditable(row)||column.isEditable===false||blocked} onSave={next=>save(row,column,next)} ariaLabel={`${column.name} de ${company.name}`}/>:key==='cont_prioridade'?<AccountingPriorityInput value={value} disabled={!isRowEditable(row)||column.isEditable===false} onSave={next=>save(row,column,next)} ariaLabel={`Prioridade de ${company.name}`}/>:key==='cont_observacao'?<button className="copy-badge-btn" style={{background:value?'rgba(99,102,241,.15)':undefined}} title={value||'Observações Contábil'} onClick={()=>{setNotes({row,column});setNoteDraft(value||'');setNoteError('');}}>{value?String(value).slice(0,16)+(String(value).length>16?'...':''):'+ Obs'}</button>:<PayrollInput column={column} value={value} disabled={!isRowEditable(row)||column.isEditable===false||blocked} onSave={next=>save(row,column,next)}/>}
         </td>;})}
       </tr>;})}</tbody></table></div></>}</div>
     </>}

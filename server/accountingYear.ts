@@ -1,12 +1,49 @@
 import {latestOpenPeriod} from '../src/config/competenceCalendar';
 import {externalCompaniesExcluded} from '../src/config/installmentCompanies';
-import { annualValues, accountingYear, accountingProgress } from '../src/config/accountingColumns';
+import { annualValues, accountingYear, accountingProgress, PRIORITY_OPTIONS } from '../src/config/accountingColumns';
 import { queryClosingsBySectorAndRange } from './cleanClosingsSql';
 import { companyBelongsToSector } from '../src/config/companyPermissions';
 
 export function createAccountingYearEngine(prisma:any,now:()=>Date=()=>new Date(),pool?:any) {
   let queue:Promise<any>=Promise.resolve();
   const syncedYears = new Map<number, number>();
+  let priorityColumnEnsured = false;
+
+  async function ensurePriorityColumn() {
+    if (priorityColumnEnsured) return;
+    try {
+      const existing = await prisma.departmentColumn.findFirst({
+        where: { department: 'CONTABIL', columnKey: 'cont_prioridade' },
+      });
+      if (!existing) {
+        const firstCol = await prisma.departmentColumn.findFirst({
+          where: { department: 'CONTABIL' },
+          orderBy: { orderIndex: 'asc' },
+        });
+        const nextOrder = firstCol && typeof firstCol.orderIndex === 'number' ? firstCol.orderIndex - 1 : 0;
+        await prisma.departmentColumn.create({
+          data: {
+            department: 'CONTABIL',
+            columnKey: 'cont_prioridade',
+            name: 'Prioridade',
+            inputType: 'SELECT',
+            orderIndex: nextOrder,
+            isActive: true,
+            countsProgress: false,
+            isEditable: true,
+            fieldConfig: {
+              version: 1,
+              placeholder: 'Prazo ou observação...',
+              options: [...PRIORITY_OPTIONS],
+            },
+          },
+        });
+      }
+      priorityColumnEnsured = true;
+    } catch (err) {
+      console.error('Erro ao garantir coluna Prioridade no Contábil:', err);
+    }
+  }
 
   function invalidateCache() {
     syncedYears.clear();
@@ -23,6 +60,7 @@ export function createAccountingYearEngine(prisma:any,now:()=>Date=()=>new Date(
 
   async function synchronize(year:number){
     if(!Number.isInteger(year)||year<1900||year>accountingYear(now()))throw new Error('Ano contábil inválido ou ainda não liberado.');
+    await ensurePriorityColumn();
     const lastSync = syncedYears.get(year) || 0;
     const nowMs = Date.now();
     // Cache de 15 minutos para sincronização pesada do Contábil anual

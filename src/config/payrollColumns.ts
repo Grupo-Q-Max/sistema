@@ -77,6 +77,7 @@ export function validatePayrollValue(column:any,value:any):string|null {
     if (typeof value === 'string') {
       if (allowed.has(value)) return null;
       if (value.startsWith('COBRANÇA DOC.')) return null;
+      if (key === 'cont_prioridade' && /^(?:N[íi]vel\s*)?[123](?:\s*[-–—:]\s*.*)?$/i.test(value.trim())) return null;
     }
     return 'Escolha uma das opções configuradas.';
   } else if(['TEXT','TEXTAREA','PASSWORD','DATE'].includes(column.inputType)) {

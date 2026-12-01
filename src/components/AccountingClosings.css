@@ -380,3 +380,114 @@
 .accounting-input-hint.error {
   color: #f87171;
 }
+
+/* Coluna de Prioridade (Níveis 3 / 2 / 1 + campo de Prazo/Observação) */
+.accounting-priority-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 185px;
+  max-width: 240px;
+}
+
+.accounting-priority-select-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.accounting-priority-cell .priority-flag-icon {
+  flex-shrink: 0;
+  color: #64748b;
+}
+
+.accounting-priority-cell.priority-level-3 .priority-flag-icon {
+  color: #f87171;
+}
+
+.accounting-priority-cell.priority-level-2 .priority-flag-icon {
+  color: #facc15;
+}
+
+.accounting-priority-cell.priority-level-1 .priority-flag-icon {
+  color: #60a5fa;
+}
+
+.accounting-priority-dropdown {
+  width: 100%;
+  padding: 5px 8px;
+  border-radius: 6px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(15, 23, 42, 0.75);
+  color: #94a3b8;
+  cursor: pointer;
+  outline: none;
+  transition: all 0.15s ease;
+}
+
+.accounting-priority-dropdown option {
+  background: #0f172a;
+  color: #e2e8f0;
+}
+
+.accounting-priority-dropdown.priority-level-3 {
+  color: #fca5a5;
+  border-color: rgba(248, 113, 113, 0.5);
+  background: rgba(239, 68, 68, 0.16);
+}
+
+.accounting-priority-dropdown.priority-level-2 {
+  color: #fde047;
+  border-color: rgba(250, 204, 21, 0.45);
+  background: rgba(234, 179, 8, 0.14);
+}
+
+.accounting-priority-dropdown.priority-level-1 {
+  color: #93c5fd;
+  border-color: rgba(96, 165, 250, 0.45);
+  background: rgba(59, 130, 246, 0.15);
+}
+
+.accounting-priority-note-panel {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 6px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+}
+
+.accounting-priority-cell.priority-level-3 .accounting-priority-note-panel {
+  border-color: rgba(248, 113, 113, 0.35);
+}
+
+.accounting-priority-cell.priority-level-2 .accounting-priority-note-panel {
+  border-color: rgba(250, 204, 21, 0.32);
+}
+
+.accounting-priority-cell.priority-level-1 .accounting-priority-note-panel {
+  border-color: rgba(96, 165, 250, 0.32);
+}
+
+.priority-note-icon {
+  flex-shrink: 0;
+  color: #94a3b8;
+}
+
+.accounting-priority-note-input {
+  width: 100%;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: #f1f5f9;
+  font-size: 0.74rem;
+  font-weight: 500;
+}
+
+.accounting-priority-note-input::placeholder {
+  color: #64748b;
+  font-weight: 400;
+}

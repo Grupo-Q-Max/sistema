@@ -3,8 +3,10 @@ import { MONTH_NAMES, isColumnActive, isColumnComplete, isColumnFilled } from '.
 import { latestOpenPeriod } from './competenceCalendar';
 export const ACCOUNTING_API_VERSION=1;
 export const MONTH_OPTIONS=['Pendente','COBRANÇA DOC.','DOC. REDE','OK - FINALIZADO','SEM MOVIMENTO'];
+export const PRIORITY_OPTIONS=['Nível 3','Nível 2','Nível 1'];
 export const NOT_CLIENT='Não é cliente';
 export const ACCOUNTING_COLUMNS=[
+  {key:'cont_prioridade',name:'Prioridade',inputType:'SELECT',options:PRIORITY_OPTIONS,countsProgress:false,aliases:['PRIORIDADE','Prioridade Contábil','Prioridade Contabil']},
   {key:'cont_observacao',name:'Observações Contábil',inputType:'TEXTAREA',options:[],countsProgress:false,aliases:['Observações Contábeis','Observações contabil']},
   ...MONTH_NAMES.map((name,index)=>({key:`cont_mes_${String(index+1).padStart(2,'0')}`,name,inputType:'SELECT',options:MONTH_OPTIONS,countsProgress:true,aliases:[]})),
   {key:'cont_balancete',name:'Balancete',inputType:'TEXT',options:[],countsProgress:false,aliases:[]},
@@ -14,6 +16,30 @@ export const ACCOUNTING_COLUMNS=[
   {key:'cont_ecd',name:'ECD',inputType:'SELECT',options:['Pendente','Enviado'],countsProgress:true,aliases:[]},
   {key:'cont_ecf',name:'ECF',inputType:'SELECT',options:['Pendente','Enviado'],countsProgress:true,aliases:[]},
 ];
+export function parseAccountingPriority(val:any):{level:''|'1'|'2'|'3';note:string}{
+  if(!val)return {level:'',note:''};
+  if(typeof val==='object'&&val!==null){
+    const rawLevel=String(val.level||val.status||val.value||'').trim();
+    const m=rawLevel.match(/([123])/);
+    return {level:(m?m[1]:'') as ''|'1'|'2'|'3',note:String(val.note||val.deadline||val.prazo||'').trim()};
+  }
+  const str=String(val).trim();
+  const match=str.match(/^(?:N[íi]vel\s*)?([123])(?:\s*[-–—:]\s*(.*))?$/i);
+  if(match){
+    return {level:match[1] as '1'|'2'|'3',note:(match[2]||'').trim()};
+  }
+  return {level:'',note:''};
+}
+export function formatAccountingPriority(level:string,note?:string):string{
+  const clean=String(level||'').replace(/[^123]/g,'');
+  if(!clean)return '';
+  const trimmedNote=String(note||'').trim();
+  return trimmedNote?`Nível ${clean} - ${trimmedNote}`:`Nível ${clean}`;
+}
+export function priorityRank(val:any):number{
+  const {level}=parseAccountingPriority(val);
+  return level==='3'?3:level==='2'?2:level==='1'?1:0;
+}
 export const LEGACY_ACCOUNTING_COLUMNS=['Importação Extratos Bancários','Conciliação Bancária & Caixa','Integração Fiscal x Contábil','Integração Folha x Contábil','Fechamento Balancete','ECD / ECF','Envio Relatórios Contábeis','Aviso Importante / Pendências'];
 export function resolveAccountingKey(column:any):string|null {
   if(column.department!=='CONTABIL')return null;
