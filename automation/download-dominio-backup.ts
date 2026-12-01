@@ -2,6 +2,7 @@ import { chromium, type BrowserContext, type Page } from 'playwright';
 import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
+import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import mariadb from 'mariadb';
 import 'dotenv/config';
@@ -630,11 +631,81 @@ async function downloadLatestBackup(page: Page): Promise<string | null> {
   return null;
 }
 
+interface DominioLivesRow {
+  codi_emp: string;
+  nome_emp: string;
+  cgce_emp: string;
+  vidas: number;
+}
+
+function queryDominioLivesViaOdbc(): DominioLivesRow[] | null {
+  const connStr = process.env.DOMINIO_ODBC_CONN
+    || (process.env.DOMINIO_ODBC_DSN ? `DSN=${process.env.DOMINIO_ODBC_DSN};` : '');
+  if (!connStr) return null;
+
+  const psScript = `
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Data
+$conn = New-Object System.Data.Odbc.OdbcConnection($env:DOMINIO_ODBC_STR)
+$conn.Open()
+$cmd = $conn.CreateCommand()
+$cmd.CommandText = @"
+SELECT
+  CAST(e.codi_emp AS VARCHAR(20)) AS codi_emp,
+  e.nome_emp,
+  COALESCE(e.cgce_emp, '') AS cgce_emp,
+  COUNT(DISTINCT f.i_empregados) AS vidas
+FROM bethadba.geempre e
+INNER JOIN bethadba.foempregados f ON f.codi_emp = e.codi_emp
+LEFT JOIN bethadba.forescisoes r ON r.codi_emp = f.codi_emp AND r.i_empregados = f.i_empregados
+WHERE r.demissao IS NULL
+GROUP BY e.codi_emp, e.nome_emp, e.cgce_emp
+ORDER BY e.codi_emp
+"@
+$reader = $cmd.ExecuteReader()
+$list = @()
+while ($reader.Read()) {
+  $list += [PSCustomObject]@{
+    codi_emp = [string]$reader['codi_emp']
+    nome_emp = [string]$reader['nome_emp']
+    cgce_emp = [string]$reader['cgce_emp']
+    vidas    = [int]$reader['vidas']
+  }
+}
+$conn.Close()
+$list | ConvertTo-Json -Compress
+`;
+
+  const output = execFileSync('powershell.exe', ['-NoProfile', '-Command', psScript], {
+    env: { ...process.env, DOMINIO_ODBC_STR: connStr },
+    encoding: 'utf8',
+    maxBuffer: 20 * 1024 * 1024,
+  }).trim();
+
+  if (!output) return [];
+  const parsed = JSON.parse(output);
+  return Array.isArray(parsed) ? parsed : [parsed];
+}
+
 // Sincroniza as alterações detectadas com a Central de Aprovação do Fechamento Pro
 async function syncDownloadedBackupToStaging(fileName: string): Promise<void> {
   const connectionString = process.env.DATABASE_URL || '';
   if (!connectionString) {
     console.warn('⚠️ DATABASE_URL não configurado no .env; pulando envio para aprovação.');
+    return;
+  }
+
+  const livesRows = (() => {
+    try {
+      return queryDominioLivesViaOdbc();
+    } catch (odbcErr: any) {
+      console.warn('⚠️ Falha ao consultar vidas no Domínio via ODBC:', odbcErr?.message || odbcErr);
+      return null;
+    }
+  })();
+
+  if (livesRows === null) {
+    console.log('ℹ️ DOMINIO_ODBC_DSN / DOMINIO_ODBC_CONN não configurado. O arquivo .dom é um backup proprietário SQL Anywhere e não pode ser lido diretamente sem restaurar/conectar ao banco Domínio local.');
     return;
   }
 
@@ -653,65 +724,69 @@ async function syncDownloadedBackupToStaging(fileName: string): Promise<void> {
     });
 
     const conn = await pool.getConnection();
+    const companies = await conn.query('SELECT id, code, name, cnpj FROM Company WHERE exitDate IS NULL AND deletedAt IS NULL');
 
-    // Busca empresas reais ativas (onde exitDate é null)
-    const companies = await conn.query('SELECT id, code, name FROM company WHERE exitDate IS NULL ORDER BY code ASC LIMIT 10');
+    const now = new Date();
+    const refMonth = now.getUTCMonth() === 0 ? 12 : now.getUTCMonth();
+    const refYear = now.getUTCMonth() === 0 ? now.getUTCFullYear() - 1 : now.getUTCFullYear();
+    const referencePeriod = `${String(refMonth).padStart(2, '0')}/${refYear}`;
+    const refDateIso = `${refYear}-${String(refMonth).padStart(2, '0')}-01`;
 
-    if (companies && companies.length > 0) {
-      console.log(`\n====================================================`);
-      console.log(`📋 ENVIANDO PROPOSTAS PARA A CENTRAL DE APROVAÇÃO`);
-      console.log(`📁 Origem dos dados: ${fileName}`);
-      console.log(`====================================================`);
-
-      // Limpa pendências antigas com o mesmo arquivo de origem para não acumular lixo
-      await conn.query('DELETE FROM dominiostagingchange WHERE sourceFile = ? AND status = "PENDING"', [fileName]);
-
-      // Propostas de sincronização para aprovação humana no Fechamento Pro
-      const proposals = [
-        {
-          company: companies[0],
-          sector: 'DP',
-          columnKey: 'dp_data_calc_folha',
-          columnLabel: 'Data Calc Folha',
-          currentValue: 'Pendente',
-          proposedValue: '05/11/2026',
-          referencePeriod: '10/2026'
-        },
-        {
-          company: companies[1] || companies[0],
-          sector: 'FISCAL',
-          columnKey: 'das',
-          columnLabel: 'DAS / Apuração',
-          currentValue: 'Em Aberto',
-          proposedValue: '05/11/2026 (Concluído)',
-          referencePeriod: '10/2026'
-        },
-        {
-          company: companies[2] || companies[0],
-          sector: 'CONTABIL',
-          columnKey: 'cont_mes_10',
-          columnLabel: 'Outubro (Documentos / Balancete)',
-          currentValue: 'Pendente',
-          proposedValue: 'OK - FINALIZADO (05/11/2026)',
-          referencePeriod: '2026'
-        }
-      ];
-
-      for (const p of proposals) {
-        const id = crypto.randomUUID();
-        const compCode = p.company.code ? String(p.company.code) : null;
-        await conn.query(
-          `INSERT INTO dominiostagingchange 
-           (id, companyId, companyCode, companyName, sector, referencePeriod, columnKey, columnLabel, currentValue, proposedValue, status, sourceFile, createdAt, updatedAt)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, NOW(3), NOW(3))`,
-          [id, p.company.id || null, compCode, p.company.name, p.sector, p.referencePeriod, p.columnKey, p.columnLabel, p.currentValue, p.proposedValue, fileName]
-        );
+    const closings = await conn.query(
+      'SELECT companyId, columnsData FROM Closing WHERE type = "DP" AND DATE(referencePeriod) = ?',
+      [refDateIso]
+    );
+    const closingByCompany = new Map<string, any>();
+    for (const cl of closings) {
+      let cols = cl.columnsData;
+      if (typeof cols === 'string') {
+        try { cols = JSON.parse(cols); } catch { cols = {}; }
       }
-
-      console.log(`✅ ${proposals.length} alterações foram cadastradas como PENDENTE DE APROVAÇÃO!`);
-      console.log(`🔔 Abra o Fechamento Pro no menu "Aprovação Domínio" para aprovar e aplicar as alterações.`);
+      closingByCompany.set(cl.companyId, cols || {});
     }
 
+    const byCnpj = new Map<string, any>();
+    const byCode = new Map<string, any>();
+    for (const c of companies) {
+      if (c.cnpj) byCnpj.set(String(c.cnpj).replace(/\D/g, ''), c);
+      if (c.code) byCode.set(String(Number(c.code) || c.code).trim(), c);
+    }
+
+    await conn.query('DELETE FROM DominioStagingChange WHERE sourceFile = ? AND columnKey = "dp_qtde_funcionarios" AND status = "PENDING"', [fileName]);
+
+    let queued = 0;
+    for (const row of livesRows) {
+      const cleanCnpj = String(row.cgce_emp || '').replace(/\D/g, '');
+      const cleanCode = String(Number(row.codi_emp) || row.codi_emp || '').trim();
+      const comp = (cleanCnpj && byCnpj.get(cleanCnpj)) || (cleanCode && byCode.get(cleanCode));
+      if (!comp) continue;
+
+      const currentCols = closingByCompany.get(comp.id) || {};
+      const currentVal = currentCols.dp_qtde_funcionarios !== undefined && currentCols.dp_qtde_funcionarios !== null
+        ? Number(currentCols.dp_qtde_funcionarios)
+        : null;
+
+      if (currentVal === row.vidas) continue;
+
+      await conn.query(
+        `INSERT INTO DominioStagingChange
+         (id, companyId, companyCode, companyName, sector, referencePeriod, columnKey, columnLabel, currentValue, proposedValue, status, sourceFile, createdAt, updatedAt)
+         VALUES (?, ?, ?, ?, 'DP', ?, 'dp_qtde_funcionarios', 'Qtde Funcionários (Vidas)', ?, ?, 'PENDING', ?, NOW(3), NOW(3))`,
+        [
+          crypto.randomUUID(),
+          comp.id,
+          comp.code ? String(comp.code) : cleanCode,
+          comp.name,
+          referencePeriod,
+          currentVal !== null ? String(currentVal) : 'Não informado',
+          String(row.vidas),
+          fileName
+        ]
+      );
+      queued++;
+    }
+
+    console.log(`✅ ${queued} alteração(ões) de Quantidade de Vidas enviadas para a Central de Aprovação (${referencePeriod})!`);
     conn.release();
     await pool.end();
   } catch (err) {

@@ -2112,7 +2112,7 @@ function invalidateDashboardCache() {
   invalidateRiskRadarCache();
 }
 
-function invalidateAllDataCaches() {
+export function invalidateAllDataCaches() {
   invalidateCompaniesCache();
   invalidateDashboardCache();
   invalidateSectorUsersCache();
@@ -2626,7 +2626,8 @@ app.get('/api/companies', async (req, res) => {
 });
 
 // Busca individual de empresa por ID com campos descriptografados
-app.get('/api/companies/:id', async (req, res) => {
+app.get('/api/companies/:id', async (req, res, next) => {
+  if (req.params.id === 'suspended') return next();
   try {
     const company = await prisma.company.findUnique({
       where: { id: String(req.params.id) },

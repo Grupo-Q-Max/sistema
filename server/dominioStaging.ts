@@ -1,5 +1,5 @@
 import { resolveAuthenticatedUser } from './installments';
-import { logAction, getClientIp } from './index';
+import { logAction, getClientIp, invalidateAllDataCaches } from './index';
 
 export function registerDominioStaging(app: any, prisma: any) {
   // ==========================================
@@ -215,6 +215,7 @@ export function registerDominioStaging(app: any, prisma: any) {
 
             let currentCols = (existingClosing?.columnsData as any) || {};
             if (typeof currentCols !== 'object') currentCols = {};
+            let updatedMetrics = (existingClosing?.dashboardMetrics as any) || undefined;
 
             // Atualiza a coluna proposta
             if (item.sector === 'FISCAL') {
@@ -226,6 +227,10 @@ export function registerDominioStaging(app: any, prisma: any) {
                 label: dateFound,
                 updatedAt: new Date().toISOString()
               };
+            } else if (item.sector === 'DP' && item.columnKey === 'dp_qtde_funcionarios') {
+              const lives = parseInt(String(item.proposedValue).replace(/\D/g, ''), 10) || 0;
+              currentCols[item.columnKey] = lives;
+              updatedMetrics = { ...(typeof updatedMetrics === 'object' && updatedMetrics ? updatedMetrics : {}), employees: lives };
             } else {
               currentCols[item.columnKey] = item.proposedValue;
             }
@@ -234,7 +239,8 @@ export function registerDominioStaging(app: any, prisma: any) {
               await prisma.closing.update({
                 where: { id: existingClosing.id },
                 data: {
-                  columnsData: currentCols
+                  columnsData: currentCols,
+                  ...(updatedMetrics ? { dashboardMetrics: updatedMetrics } : {}),
                 }
               });
             } else {
@@ -244,7 +250,8 @@ export function registerDominioStaging(app: any, prisma: any) {
                   type: closingType,
                   referencePeriod: refDate,
                   status: 'PENDING',
-                  columnsData: currentCols
+                  columnsData: currentCols,
+                  ...(updatedMetrics ? { dashboardMetrics: updatedMetrics } : {}),
                 }
               });
             }
@@ -278,6 +285,8 @@ export function registerDominioStaging(app: any, prisma: any) {
         { count: approvedCount, ids: itemsToApprove.map((i: any) => i.id) },
         getClientIp(req)
       );
+
+      invalidateAllDataCaches();
 
       res.json({
         success: true,
