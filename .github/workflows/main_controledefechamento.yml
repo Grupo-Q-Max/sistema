@@ -42,7 +42,37 @@ jobs:
           zip -rq release.zip dist dist-server node_modules prisma package.json package-lock.json
           ls -lh release.zip
 
-      - name: 'Deploy to Azure Web App'
+      - name: 'Deploy to Azure Web App (Tentativa 1)'
+        uses: azure/webapps-deploy@v3
+        id: deploy-try-1
+        continue-on-error: true
+        with:
+          app-name: 'controledefechamento'
+          slot-name: 'Production'
+          package: 'release.zip'
+          publish-profile: ${{ secrets.AZUREAPPSERVICE_PUBLISHPROFILE_363E514B297F47A1ACD7ABC3AF1471A7 }}
+
+      - name: 'Aguardar estabilização do App Service (se tentativa 1 falhou)'
+        if: steps.deploy-try-1.outcome == 'failure'
+        run: sleep 20
+
+      - name: 'Deploy to Azure Web App (Tentativa 2)'
+        if: steps.deploy-try-1.outcome == 'failure'
+        uses: azure/webapps-deploy@v3
+        id: deploy-try-2
+        continue-on-error: true
+        with:
+          app-name: 'controledefechamento'
+          slot-name: 'Production'
+          package: 'release.zip'
+          publish-profile: ${{ secrets.AZUREAPPSERVICE_PUBLISHPROFILE_363E514B297F47A1ACD7ABC3AF1471A7 }}
+
+      - name: 'Aguardar estabilização do App Service (se tentativa 2 falhou)'
+        if: steps.deploy-try-1.outcome == 'failure' && steps.deploy-try-2.outcome == 'failure'
+        run: sleep 30
+
+      - name: 'Deploy to Azure Web App (Tentativa 3)'
+        if: steps.deploy-try-1.outcome == 'failure' && steps.deploy-try-2.outcome == 'failure'
         uses: azure/webapps-deploy@v3
         id: deploy-to-webapp
         with:
