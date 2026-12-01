@@ -1,6 +1,7 @@
 import { useState, useEffect, type FormEvent } from 'react';
 import { Users, X, Check, AlertCircle, Building2 } from 'lucide-react';
 import { API } from '../api';
+import { installmentHeaders } from '../config/installments';
 import { ButtonSpinner } from './LoadingSkeleton';
 import type { CurrentUser } from '../types/auth';
 import './BulkAssignResponsibleModal.css';
@@ -65,7 +66,7 @@ export function BulkAssignResponsibleModal({
     try {
       const res = await fetch(`${API}/api/companies/bulk-responsible`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: installmentHeaders(currentUser),
         body: JSON.stringify({
           companyIds: selectedCompanyIds,
           sector: sector || null,
@@ -76,9 +77,20 @@ export function BulkAssignResponsibleModal({
         }),
       });
 
-      const data = await res.json();
+      const rawText = await res.text();
+      let data: any = {};
+      try {
+        data = rawText ? JSON.parse(rawText) : {};
+      } catch {
+        data = {};
+      }
       if (!res.ok) {
-        throw new Error(data.error || 'Falha ao atribuir responsáveis em massa.');
+        throw new Error(
+          data.error ||
+            (res.status === 503
+              ? 'Servidor temporariamente indisponível (503). Aguarde alguns segundos e tente novamente.'
+              : `Falha ao atribuir responsáveis em massa (HTTP ${res.status}).`)
+        );
       }
 
       const sectorMeta = SECTOR_OPTIONS.find((s) => s.value === sector);

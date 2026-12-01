@@ -3266,6 +3266,20 @@ app.post('/api/companies/bulk-responsible', async (req, res) => {
       return res.status(400).json({ error: 'Nenhuma empresa selecionada para atribuição.' });
     }
 
+    const uniqueCompanyIds = Array.from(
+      new Set(companyIds.map((id: any) => String(id || '').trim()).filter(Boolean))
+    );
+    if (uniqueCompanyIds.length === 0) {
+      return res.status(400).json({ error: 'Nenhuma empresa válida selecionada para atribuição.' });
+    }
+
+    const VALID_SECTORS = new Set(['FISCAL', 'DP', 'CONTABIL', 'CUSHMAN', 'PARCELAMENTO', 'BPO']);
+    const rawSector = sector ? String(sector).trim().toUpperCase() : '';
+    if (rawSector && !VALID_SECTORS.has(rawSector)) {
+      return res.status(400).json({ error: `Setor inválido: ${rawSector}.` });
+    }
+    const normSector = rawSector || null;
+
     let targetUser: any = null;
     if (userId) {
       targetUser = await prisma.user.findUnique({
@@ -3277,30 +3291,39 @@ app.post('/api/companies/bulk-responsible', async (req, res) => {
       }
     }
 
-    const normSector = sector ? String(sector).toUpperCase() : null;
+    // Garante que somente IDs de empresas realmente existentes sejam inseridos (evita erro de FK P2003)
+    const existingCompanies = await prisma.company.findMany({
+      where: { id: { in: uniqueCompanyIds } },
+      select: { id: true },
+    });
+    const validCompanyIds = existingCompanies.map((c: any) => c.id);
+    if (validCompanyIds.length === 0) {
+      return res.status(400).json({ error: 'Nenhuma das empresas selecionadas foi encontrada.' });
+    }
 
-    await prisma.$transaction(async (tx: any) => {
-      for (const compId of companyIds) {
-        // Remove vínculo anterior do setor para a empresa
+    // Executa em apenas 2 operações em lote (deleteMany + createMany), evitando timeout de transação
+    await prisma.$transaction(
+      async (tx: any) => {
         await tx.companyResponsible.deleteMany({
           where: {
-            companyId: compId,
+            companyId: { in: validCompanyIds },
             ...(normSector ? { sector: normSector } : {}),
           },
         });
 
-        // Se foi selecionado um novo responsável, cria o vínculo
         if (targetUser) {
-          await tx.companyResponsible.create({
-            data: {
+          await tx.companyResponsible.createMany({
+            data: validCompanyIds.map((compId: string) => ({
               companyId: compId,
               userId: targetUser.id,
               sector: normSector || null,
-            },
+            })),
+            skipDuplicates: true,
           });
         }
-      }
-    });
+      },
+      { maxWait: 10000, timeout: 30000 }
+    );
 
     invalidateAllDataCaches();
 
@@ -3313,7 +3336,7 @@ app.post('/api/companies/bulk-responsible', async (req, res) => {
       normSector || 'GERAL',
       null,
       {
-        totalCompanies: companyIds.length,
+        totalCompanies: validCompanyIds.length,
         sector: normSector,
         responsibleId: targetUser?.id || null,
         responsibleName: targetUser?.name || targetUser?.email || 'Nenhum (Removido)',
@@ -3323,7 +3346,7 @@ app.post('/api/companies/bulk-responsible', async (req, res) => {
 
     res.json({
       success: true,
-      count: companyIds.length,
+      count: validCompanyIds.length,
       responsibleName: targetUser?.name || 'Nenhum',
       sector: normSector,
     });
