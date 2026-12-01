@@ -97,8 +97,13 @@ export function registerCushman(app:any,prisma:any,options:{sync:(period:Date)=>
    const toCreate=missingCompanies.map((c:any)=>{
     const prev=prevMap.get(c.id);
     const initialData:Record<string,any>={};
-    if(prev?.columnsData?.cush_observacao){
-     initialData.cush_observacao=prev.columnsData.cush_observacao;
+    const prevData=(prev?.columnsData&&typeof prev.columnsData==='object')?prev.columnsData:{};
+    for(const [k,v] of Object.entries(prevData)){
+     const isNa=typeof v==='string'?v.trim().toUpperCase()==='N/A':Boolean(v&&typeof v==='object'&&typeof (v as any).status==='string'&&(v as any).status.trim().toUpperCase()==='N/A');
+     if(isNa)initialData[k]=v;
+    }
+    if(prevData.cush_observacao){
+     initialData.cush_observacao=prevData.cush_observacao;
     }else if(c.notes&&(c.notesScope==='CUSHMAN'||c.notesScope==='GERAL'||!c.notesScope)){
      initialData.cush_observacao=c.notes;
     }
