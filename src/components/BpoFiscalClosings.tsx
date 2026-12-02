@@ -21,6 +21,9 @@ import {
   Check,
   Download,
   DollarSign,
+  MessageCircle,
+  Printer,
+  BarChart3,
 } from 'lucide-react';
 import { API } from '../api';
 import { installmentHeaders } from '../config/installments';
@@ -46,6 +49,20 @@ interface Props {
   onLogout?: () => void;
 }
 
+interface BpoFiscalPrevMonth {
+  items: BpoFiscalItem[];
+  totalQuantity: number;
+  totalAmount: number;
+}
+
+interface BpoFiscalHistoryPoint {
+  year: number;
+  month: number;
+  label: string;
+  totalAmount: number;
+  totalQuantity: number;
+}
+
 interface BpoFiscalRow {
   id: string;
   closingId?: string;
@@ -59,6 +76,7 @@ interface BpoFiscalRow {
   };
   totalQuantity: number;
   totalAmount: number;
+  prevMonth?: BpoFiscalPrevMonth | null;
   isSuspended?: boolean;
   suspendedReason?: string | null;
 }
@@ -77,6 +95,8 @@ export function BpoFiscalClosings({ currentView, onNavigate, currentUser, onLogo
     selectedYear === today.getUTCFullYear() && selectedMonth === today.getUTCMonth() + 1;
 
   const [rows, setRows] = useState<BpoFiscalRow[]>([]);
+  const [history6m, setHistory6m] = useState<BpoFiscalHistoryPoint[]>([]);
+  const [showHistory, setShowHistory] = useState(false);
   const [users, setUsers] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
@@ -106,6 +126,7 @@ export function BpoFiscalClosings({ currentView, onNavigate, currentUser, onLogo
       const data = await res.json();
       const loadedRows: BpoFiscalRow[] = data.rows || [];
       setRows(loadedRows);
+      setHistory6m(Array.isArray(data.history6m) ? data.history6m : []);
       setUsers(data.users || []);
       setDirtyRowIds({});
       setExpandedRowIds([]);
@@ -328,26 +349,145 @@ export function BpoFiscalClosings({ currentView, onNavigate, currentUser, onLogo
     }
   };
 
-  const handleCopySummary = (row: BpoFiscalRow) => {
+  const buildBillingMessage = (row: BpoFiscalRow) => {
     const comp = row.company;
     const monthLabel = `${MONTH_NAMES[selectedMonth - 1]}/${selectedYear}`;
     const lines = [
-      `BPO FISCAL — ${comp.name}${comp.code ? ` (Cód. ${comp.code})` : ''} — ${monthLabel}`,
-      `--------------------------------------------------`,
+      `*DEMONSTRATIVO BPO FISCAL — ${monthLabel}*`,
+      `Empresa: *${comp.name}*${comp.code ? ` (Cód. ${comp.code})` : ''}`,
+      comp.cnpj ? `CNPJ: ${comp.cnpj}` : '',
+      ``,
       ...row.columnsData.items.map((item) => {
         const amount = computeBpoFiscalItemAmount(item);
-        const unitLabel = item.isFixed ? 'Fixo' : formatBrl(item.unitValue);
-        return `${item.description}: Qtde ${item.quantity} | Unit: ${unitLabel} | Cobrar: ${formatBrl(amount)}`;
+        const unitLabel = item.isFixed ? 'Fixo' : `${formatBrl(item.unitValue)}/un.`;
+        return `• *${item.description}*: Qtde ${item.quantity} (${unitLabel}) → *${formatBrl(amount)}*`;
       }),
-      `--------------------------------------------------`,
-      `TOTAL MÊS: Qtde ${row.totalQuantity} | Valor a Cobrar: ${formatBrl(row.totalAmount)}`,
-    ];
+      ``,
+      `*TOTAL MÊS:* ${row.totalQuantity} unid. | *Valor a Cobrar: ${formatBrl(row.totalAmount)}*`,
+    ].filter((line, idx, arr) => !(line === '' && arr[idx - 1] === ''));
     if (row.columnsData.notes) {
-      lines.push(`Obs: ${row.columnsData.notes}`);
+      lines.push(`Obs.: ${row.columnsData.notes}`);
     }
-    navigator.clipboard.writeText(lines.join('\n'));
+    return lines.join('\n');
+  };
+
+  const handleCopySummary = (row: BpoFiscalRow) => {
+    navigator.clipboard.writeText(buildBillingMessage(row).replace(/\*/g, ''));
     setCopiedRowId(row.id);
+    showToast('Resumo copiado para a área de transferência!', 'success', 2000);
     setTimeout(() => setCopiedRowId(null), 2000);
+  };
+
+  const handleSendWhatsApp = (row: BpoFiscalRow) => {
+    const text = encodeURIComponent(buildBillingMessage(row));
+    window.open(`https://wa.me/?text=${text}`, '_blank', 'noopener,noreferrer');
+  };
+
+  const handlePrintPdf = (row: BpoFiscalRow) => {
+    const comp = row.company;
+    const monthLabel = `${MONTH_NAMES[selectedMonth - 1]}/${selectedYear}`;
+    const escapeHtml = (s: string) =>
+      String(s || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+
+    const rowsHtml = row.columnsData.items
+      .map((item) => {
+        const amount = computeBpoFiscalItemAmount(item);
+        return `
+          <tr>
+            <td>${escapeHtml(item.description)}</td>
+            <td>${item.isFixed ? 'Valor Fixo' : 'Unitário'}</td>
+            <td style="text-align:center;font-weight:600">${item.quantity}</td>
+            <td style="text-align:right">${item.isFixed ? '—' : formatBrl(item.unitValue)}</td>
+            <td style="text-align:right;font-weight:700">${formatBrl(amount)}</td>
+          </tr>
+        `;
+      })
+      .join('');
+
+    const html = `<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <title>Demonstrativo BPO Fiscal — ${escapeHtml(comp.name)} (${monthLabel})</title>
+  <style>
+    body { font-family: 'Segoe UI', Arial, sans-serif; color: #0f172a; margin: 36px; }
+    .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #059669; padding-bottom: 14px; margin-bottom: 22px; }
+    .title { font-size: 20px; font-weight: 800; color: #065f46; margin: 0; }
+    .subtitle { font-size: 13px; color: #475569; margin-top: 4px; }
+    .meta { text-align: right; font-size: 12px; color: #475569; }
+    .company-box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 14px 16px; margin-bottom: 20px; }
+    .company-box strong { font-size: 15px; display: block; color: #0f172a; }
+    .company-box span { font-size: 12px; color: #475569; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th { background: #ecfdf5; color: #065f46; text-align: left; padding: 10px; border-bottom: 2px solid #10b981; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; }
+    td { padding: 10px; border-bottom: 1px solid #e2e8f0; }
+    tfoot td { background: #065f46; color: #fff; font-weight: 800; font-size: 14px; border-bottom: none; }
+    .notes { margin-top: 18px; padding: 12px; background: #fffbeb; border: 1px solid #fde68a; border-radius: 6px; font-size: 12px; color: #78350f; }
+    .footer { margin-top: 28px; font-size: 11px; color: #64748b; text-align: center; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div>
+      <h1 class="title">Demonstrativo de Fechamento — BPO Fiscal</h1>
+      <div class="subtitle">Competência: <strong>${escapeHtml(monthLabel)}</strong></div>
+    </div>
+    <div class="meta">
+      Emitido em ${new Date().toLocaleDateString('pt-BR')}
+    </div>
+  </div>
+  <div class="company-box">
+    <strong>${escapeHtml(comp.name)}${comp.code ? ` (Cód. ${escapeHtml(comp.code)})` : ''}</strong>
+    <span>CNPJ: ${escapeHtml(comp.cnpj || '—')}</span>
+  </div>
+  <table>
+    <thead>
+      <tr>
+        <th>Descrição</th>
+        <th>Tipo</th>
+        <th style="text-align:center">Qtde</th>
+        <th style="text-align:right">Valor Unitário</th>
+        <th style="text-align:right">Valor a Cobrar</th>
+      </tr>
+    </thead>
+    <tbody>${rowsHtml}</tbody>
+    <tfoot>
+      <tr>
+        <td colspan="2">TOTAL MÊS</td>
+        <td style="text-align:center">${row.totalQuantity}</td>
+        <td></td>
+        <td style="text-align:right">${formatBrl(row.totalAmount)}</td>
+      </tr>
+    </tfoot>
+  </table>
+  ${row.columnsData.notes ? `<div class="notes"><strong>Observações:</strong> ${escapeHtml(row.columnsData.notes)}</div>` : ''}
+  <div class="footer">Documento gerado pelo Sistema de Fechamento — BPO Fiscal</div>
+  <script>window.onload = function(){ window.print(); };</script>
+</body>
+</html>`;
+
+    const win = window.open('', '_blank', 'width=860,height=680');
+    if (!win) {
+      showToast('Permita pop-ups no navegador para gerar o PDF.', 'warning');
+      return;
+    }
+    win.document.open();
+    win.document.write(html);
+    win.document.close();
+  };
+
+  const getPrevItemQty = (row: BpoFiscalRow, item: BpoFiscalItem): number | null => {
+    const prevItems = row.prevMonth?.items;
+    if (!Array.isArray(prevItems) || prevItems.length === 0) return null;
+    const normDesc = item.description.trim().toUpperCase();
+    const match =
+      prevItems.find((p) => p.id === item.id) ||
+      prevItems.find((p) => p.description.trim().toUpperCase() === normDesc);
+    return match ? match.quantity : null;
   };
 
   const handleExportCsv = () => {
@@ -543,6 +683,16 @@ export function BpoFiscalClosings({ currentView, onNavigate, currentUser, onLogo
               <button
                 type="button"
                 className="bpo-fiscal-action-btn"
+                onClick={() => setShowHistory((v) => !v)}
+                style={showHistory ? { borderColor: 'rgba(16, 185, 129, 0.55)', color: '#6ee7b7' } : undefined}
+              >
+                <BarChart3 size={14} />
+                <span>{showHistory ? 'Ocultar Histórico 6M' : 'Histórico 6 Meses'}</span>
+              </button>
+
+              <button
+                type="button"
+                className="bpo-fiscal-action-btn"
                 onClick={toggleExpandAll}
                 disabled={filteredRows.length === 0}
               >
@@ -571,6 +721,51 @@ export function BpoFiscalClosings({ currentView, onNavigate, currentUser, onLogo
             </div>
           </div>
         </header>
+
+        {showHistory && history6m.length > 0 && (
+          <div className="bpo-fiscal-history-card">
+            <div className="bpo-fiscal-history-header">
+              <div className="bpo-fiscal-history-title">
+                <BarChart3 size={15} color="#34d399" />
+                <span>Evolução de Faturamento BPO Fiscal — Últimos 6 Meses</span>
+              </div>
+              <span style={{ fontSize: '12px', color: '#94a3b8' }}>
+                Acumulado 6M:{' '}
+                <strong style={{ color: '#34d399' }}>
+                  {formatBrl(history6m.reduce((s, h) => s + h.totalAmount, 0))}
+                </strong>
+                {' · '}Clique em um mês para abrir
+              </span>
+            </div>
+            <div className="bpo-fiscal-history-bars">
+              {(() => {
+                const maxAmount = Math.max(...history6m.map((h) => h.totalAmount), 1);
+                return history6m.map((h) => {
+                  const isActive = h.year === selectedYear && h.month === selectedMonth;
+                  const pct = Math.max(8, Math.round((h.totalAmount / maxAmount) * 100));
+                  return (
+                    <button
+                      key={`${h.year}-${h.month}`}
+                      type="button"
+                      className={`bpo-fiscal-history-col ${isActive ? 'bpo-fiscal-history-col--active' : ''}`}
+                      onClick={() => {
+                        setSelectedYear(h.year);
+                        setSelectedMonth(h.month);
+                      }}
+                      title={`${h.label}: ${formatBrl(h.totalAmount)} (${h.totalQuantity} unid.)`}
+                    >
+                      <span className="bpo-fiscal-history-amount">{formatBrl(h.totalAmount)}</span>
+                      <div className="bpo-fiscal-history-track">
+                        <div className="bpo-fiscal-history-bar" style={{ height: `${h.totalAmount > 0 ? pct : 6}%` }} />
+                      </div>
+                      <span className="bpo-fiscal-history-label">{h.label}</span>
+                    </button>
+                  );
+                });
+              })()}
+            </div>
+          </div>
+        )}
 
         {selectedCompanyIds.length > 0 && (
           <div className="bpo-selection-bar">
@@ -730,6 +925,22 @@ export function BpoFiscalClosings({ currentView, onNavigate, currentUser, onLogo
 
                         <td style={{ textAlign: 'right' }}>
                           <span className="bpo-fiscal-amount-badge">{formatBrl(r.totalAmount)}</span>
+                          {r.prevMonth && (
+                            (() => {
+                              const diff = Math.round((r.totalAmount - r.prevMonth.totalAmount + Number.EPSILON) * 100) / 100;
+                              const cls =
+                                diff > 0
+                                  ? 'bpo-fiscal-delta bpo-fiscal-delta--up'
+                                  : diff < 0
+                                    ? 'bpo-fiscal-delta bpo-fiscal-delta--down'
+                                    : 'bpo-fiscal-delta bpo-fiscal-delta--flat';
+                              return (
+                                <span className={cls} title={`Mês anterior: ${formatBrl(r.prevMonth.totalAmount)}`}>
+                                  {diff > 0 ? `+${formatBrl(diff)}` : diff < 0 ? formatBrl(diff) : '= mês ant.'}
+                                </span>
+                              );
+                            })()
+                          )}
                         </td>
 
                         <td style={{ textAlign: 'center' }}>
@@ -805,7 +1016,27 @@ export function BpoFiscalClosings({ currentView, onNavigate, currentUser, onLogo
                                     onClick={() => handleCopySummary(r)}
                                   >
                                     {copiedRowId === r.id ? <Check size={13} color="#34d399" /> : <Copy size={13} />}
-                                    <span>{copiedRowId === r.id ? 'Copiado!' : 'Copiar Resumo'}</span>
+                                    <span>{copiedRowId === r.id ? 'Copiado!' : 'Copiar'}</span>
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    className="bpo-fiscal-action-btn bpo-fiscal-action-btn--whatsapp"
+                                    onClick={() => handleSendWhatsApp(r)}
+                                    title="Abrir cobrança formatada no WhatsApp"
+                                  >
+                                    <MessageCircle size={13} />
+                                    <span>WhatsApp</span>
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    className="bpo-fiscal-action-btn"
+                                    onClick={() => handlePrintPdf(r)}
+                                    title="Gerar demonstrativo em PDF para enviar ao cliente"
+                                  >
+                                    <Printer size={13} />
+                                    <span>PDF</span>
                                   </button>
 
                                   {isEditable && (
@@ -848,17 +1079,19 @@ export function BpoFiscalClosings({ currentView, onNavigate, currentUser, onLogo
                               <table className="bpo-fiscal-sheet-table">
                                 <thead>
                                   <tr>
-                                    <th style={{ width: '32%' }}>DESCRIÇÃO</th>
-                                    <th style={{ width: '16%' }}>TIPO</th>
-                                    <th style={{ width: '13%', textAlign: 'center' }}>QTDE</th>
-                                    <th style={{ width: '17%', textAlign: 'right' }}>VALOR UNITÁRIO</th>
-                                    <th style={{ width: '17%', textAlign: 'right' }}>VALOR A COBRAR</th>
+                                    <th style={{ width: '28%' }}>DESCRIÇÃO</th>
+                                    <th style={{ width: '15%' }}>TIPO</th>
+                                    <th style={{ width: '10%', textAlign: 'center' }} title="Quantidade registrada na competência anterior">MÊS ANT.</th>
+                                    <th style={{ width: '12%', textAlign: 'center' }}>QTDE</th>
+                                    <th style={{ width: '15%', textAlign: 'right' }}>VALOR UNITÁRIO</th>
+                                    <th style={{ width: '15%', textAlign: 'right' }}>VALOR A COBRAR</th>
                                     {isEditable && <th style={{ width: '5%', textAlign: 'center' }} />}
                                   </tr>
                                 </thead>
                                 <tbody>
                                   {(r.columnsData.items || []).map((item, idx) => {
                                     const amount = computeBpoFiscalItemAmount(item);
+                                    const prevQty = getPrevItemQty(r, item);
                                     return (
                                       <tr key={item.id || idx}>
                                         <td>
@@ -902,6 +1135,12 @@ export function BpoFiscalClosings({ currentView, onNavigate, currentUser, onLogo
                                             <option value="FIXED">Valor Fixo</option>
                                             <option value="UNIT">Unitário (× Qtde)</option>
                                           </select>
+                                        </td>
+
+                                        <td style={{ textAlign: 'center' }}>
+                                          <span className="bpo-fiscal-prev-badge">
+                                            {prevQty !== null ? prevQty : '—'}
+                                          </span>
                                         </td>
 
                                         <td>
@@ -1013,8 +1252,13 @@ export function BpoFiscalClosings({ currentView, onNavigate, currentUser, onLogo
                                 <tfoot>
                                   <tr>
                                     <td colSpan={2}>TOTAL MÊS</td>
+                                    <td style={{ textAlign: 'center', color: '#94a3b8' }}>
+                                      {r.prevMonth ? r.prevMonth.totalQuantity : '—'}
+                                    </td>
                                     <td style={{ textAlign: 'center', color: '#7dd3fc' }}>{r.totalQuantity}</td>
-                                    <td />
+                                    <td style={{ textAlign: 'right', fontSize: '11px', color: '#94a3b8', fontWeight: 500 }}>
+                                      {r.prevMonth ? `Ant.: ${formatBrl(r.prevMonth.totalAmount)}` : ''}
+                                    </td>
                                     <td style={{ textAlign: 'right', color: '#34d399', fontSize: '15px' }}>
                                       {formatBrl(r.totalAmount)}
                                     </td>

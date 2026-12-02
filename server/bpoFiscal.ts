@@ -145,11 +145,79 @@ export function registerBpoFiscal(
         });
       }
 
-      const users = await prisma.user.findMany({
-        where: { active: true },
-        select: { id: true, name: true, email: true, role: true },
-        orderBy: { name: 'asc' },
-      });
+      const prevPeriod = new Date(Date.UTC(period.getUTCFullYear(), period.getUTCMonth() - 1, 1));
+      const sixMonthsAgo = new Date(Date.UTC(period.getUTCFullYear(), period.getUTCMonth() - 5, 1));
+
+      const [users, recentClosings] = await Promise.all([
+        prisma.user.findMany({
+          where: { active: true },
+          select: { id: true, name: true, email: true, role: true },
+          orderBy: { name: 'asc' },
+        }),
+        prisma.closing.findMany({
+          where: {
+            type: 'BPO_FISCAL',
+            referencePeriod: { gte: sixMonthsAgo, lte: period },
+          },
+          select: {
+            companyId: true,
+            referencePeriod: true,
+            columnsData: true,
+            dashboardMetrics: true,
+          },
+        }),
+      ]);
+
+      const prevMonthKey = prevPeriod.toISOString().slice(0, 7);
+      const prevByCompany = new Map<string, any>();
+      const historyMap = new Map<string, { totalAmount: number; totalQuantity: number }>();
+
+      for (const rc of recentClosings) {
+        const key = new Date(rc.referencePeriod).toISOString().slice(0, 7);
+        const rcCols = (rc.columnsData as any) || {};
+        const rcItems = Array.isArray(rcCols.items) ? normalizeBpoFiscalItems(rcCols.items, false) : [];
+        const rcTotals =
+          rcItems.length > 0
+            ? computeBpoFiscalTotals(rcItems)
+            : {
+                totalQuantity: Number((rc.dashboardMetrics as any)?.totalQuantity) || 0,
+                totalAmount: Number((rc.dashboardMetrics as any)?.totalAmount) || 0,
+              };
+
+        if (key === prevMonthKey) {
+          prevByCompany.set(rc.companyId, {
+            items: rcItems,
+            totalQuantity: rcTotals.totalQuantity,
+            totalAmount: rcTotals.totalAmount,
+          });
+        }
+
+        const bucket = historyMap.get(key) || { totalAmount: 0, totalQuantity: 0 };
+        bucket.totalAmount += rcTotals.totalAmount;
+        bucket.totalQuantity += rcTotals.totalQuantity;
+        historyMap.set(key, bucket);
+      }
+
+      const SHORT_MONTHS = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+      const history6m: Array<{
+        year: number;
+        month: number;
+        label: string;
+        totalAmount: number;
+        totalQuantity: number;
+      }> = [];
+      for (let offset = 5; offset >= 0; offset--) {
+        const d = new Date(Date.UTC(period.getUTCFullYear(), period.getUTCMonth() - offset, 1));
+        const key = d.toISOString().slice(0, 7);
+        const b = historyMap.get(key) || { totalAmount: 0, totalQuantity: 0 };
+        history6m.push({
+          year: d.getUTCFullYear(),
+          month: d.getUTCMonth() + 1,
+          label: `${SHORT_MONTHS[d.getUTCMonth()]}/${String(d.getUTCFullYear()).slice(-2)}`,
+          totalAmount: Math.round((b.totalAmount + Number.EPSILON) * 100) / 100,
+          totalQuantity: Math.round((b.totalQuantity + Number.EPSILON) * 1000) / 1000,
+        });
+      }
 
       const closingsByCompany = new Map<string, any>(closings.map((cl: any) => [cl.companyId, cl]));
       let grandTotalAmount = 0;
@@ -166,6 +234,7 @@ export function registerBpoFiscal(
         const cols = (closing?.columnsData as any) || {};
         const items = normalizeBpoFiscalItems(cols.items || (company.bpoFiscalConfig as any)?.items, false);
         const totals = computeBpoFiscalTotals(items);
+        const prevInfo = prevByCompany.get(company.id) || null;
 
         grandTotalAmount += totals.totalAmount;
         grandTotalQuantity += totals.totalQuantity;
@@ -187,6 +256,7 @@ export function registerBpoFiscal(
           },
           totalQuantity: totals.totalQuantity,
           totalAmount: totals.totalAmount,
+          prevMonth: prevInfo,
           isSuspended: Boolean(company.isSuspended),
           suspendedReason: company.suspendedReason,
         };
@@ -199,6 +269,7 @@ export function registerBpoFiscal(
         total: rows.length,
         grandTotalAmount: Math.round((grandTotalAmount + Number.EPSILON) * 100) / 100,
         grandTotalQuantity: Math.round((grandTotalQuantity + Number.EPSILON) * 1000) / 1000,
+        history6m,
         rows,
         users,
       });
