@@ -2,10 +2,11 @@ import {AccountingMonthsModal} from './AccountingMonthsModal';
 import {ClosingProgressDetails} from './ClosingProgressDetails';
 import {groupAccountingColumns,buildClosingProgress,summarizeClosingProgress} from '../config/closingProgress';
 import {useEffect,useMemo,useRef,useState,useDeferredValue} from 'react';
-import {Building2,FileCheck,CheckCircle2,Clock,AlertCircle,Sparkles,Search,ChevronLeft,ChevronRight,ExternalLink,AlertTriangle,Copy,RefreshCw,LockKeyhole,X,Users,BarChart3,Calendar,PauseCircle} from 'lucide-react';
+import {Building2,FileCheck,CheckCircle2,Clock,AlertCircle,Sparkles,Search,ChevronLeft,ChevronRight,ExternalLink,AlertTriangle,Copy,RefreshCw,LockKeyhole,X,Users,BarChart3,Calendar,PauseCircle,Flag} from 'lucide-react';
 import {Sidebar} from './Sidebar';
 import {CompanyDetailsModal,getCertificateStatus,formatCnpj,formatRegimeLabel} from './CompanyDetailsModal';
 import {BulkAssignResponsibleModal} from './BulkAssignResponsibleModal';
+import {BulkPriorityModal} from './BulkPriorityModal';
 import {ResponsibleWorkloadModal} from './ResponsibleWorkloadModal';
 import {ClosingSectorTabs,hasSectorAccess} from './ClosingSectorTabs';
 import {PayrollInput} from './PayrollClosings';
@@ -50,6 +51,7 @@ export function AccountingClosings({currentView,onNavigate,currentUser,onLogout}
   const [sort,setSort]=useState<{key:'code'|'name'|'groupName'|'priority';asc:boolean}>({key:'code',asc:true});
   const [selectedCompanyIds,setSelectedCompanyIds]=useState<string[]>([]);
   const [bulkAssignOpen,setBulkAssignOpen]=useState(false);
+  const [bulkPriorityOpen,setBulkPriorityOpen]=useState(false);
   const [bulkToast,setBulkToast]=useState<string|null>(null);
   const [workloadOpen,setWorkloadOpen]=useState(false);
   const [companyDetails,setCompanyDetails]=useState<any|null>(null);
@@ -974,14 +976,24 @@ export function AccountingClosings({currentView,onNavigate,currentUser,onLogout}
       </div>
       <div className="bulk-bar-actions">
         {(isPrivileged || canEdit) && (
-          <button
-            type="button"
-            className="bulk-btn-assign"
-            onClick={() => setBulkAssignOpen(true)}
-          >
-            <Users size={16} />
-            <span>Transferir Responsável em Massa</span>
-          </button>
+          <>
+            <button
+              type="button"
+              className="bulk-btn-assign"
+              onClick={() => setBulkPriorityOpen(true)}
+            >
+              <Flag size={16} />
+              <span>Alterar Prioridade em Massa</span>
+            </button>
+            <button
+              type="button"
+              className="bulk-btn-assign"
+              onClick={() => setBulkAssignOpen(true)}
+            >
+              <Users size={16} />
+              <span>Transferir Responsável em Massa</span>
+            </button>
+          </>
         )}
         <button
           type="button"
@@ -1009,6 +1021,38 @@ export function AccountingClosings({currentView,onNavigate,currentUser,onLogout}
       void load();
     }}
   />
+
+  {(() => {
+    const selectedRowsAll = scopedRows.filter(r => selectedCompanyIds.includes(r.company.id));
+    const editableSelectedRows = selectedRowsAll.filter(r => isRowEditable(r));
+    const skippedCount = selectedRowsAll.length - editableSelectedRows.length;
+    return (
+      <BulkPriorityModal
+        isOpen={bulkPriorityOpen}
+        onClose={() => setBulkPriorityOpen(false)}
+        selectedRows={editableSelectedRows}
+        skippedCount={skippedCount}
+        currentUser={currentUser}
+        onSuccess={(updatedMap, levelLabel) => {
+          setRows(previous =>
+            previous.map(item => {
+              const upd = updatedMap.get(item.closingId);
+              if (!upd) return item;
+              return {
+                ...item,
+                columnsData: upd.columnsData,
+                calculatedStatus: upd.calculatedStatus,
+                progressPercent: upd.progressPercent,
+              };
+            })
+          );
+          setSelectedCompanyIds([]);
+          setBulkToast(`Prioridade "${levelLabel}" aplicada em ${updatedMap.size} empresa(s)!`);
+          setTimeout(() => setBulkToast(null), 5000);
+        }}
+      />
+    );
+  })()}
 
   {bulkToast && (
     <div className="payroll-copy-toast" role="status" style={{ background: '#10b981' }}>
