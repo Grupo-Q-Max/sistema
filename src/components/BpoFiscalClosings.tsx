@@ -108,10 +108,7 @@ export function BpoFiscalClosings({ currentView, onNavigate, currentUser, onLogo
       setRows(loadedRows);
       setUsers(data.users || []);
       setDirtyRowIds({});
-      // Expande automaticamente se houver poucas empresas (até 5) para facilitar o preenchimento rápido
-      if (loadedRows.length > 0 && loadedRows.length <= 5) {
-        setExpandedRowIds(loadedRows.map((r) => r.id));
-      }
+      setExpandedRowIds([]);
     } catch (err) {
       console.error('Erro ao buscar fechamentos BPO Fiscal:', err);
     } finally {

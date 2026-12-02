@@ -31,6 +31,7 @@ import type { CurrentUser } from '../types/auth';
 import { ChangePasswordModal } from './ChangePasswordModal';
 import { WhatsNewModal } from './WhatsNewModal';
 import { NotificationCenter } from './NotificationCenter';
+import { OnlineUsersWidget } from './OnlineUsersWidget';
 import './Dashboard.css';
 import './Sidebar.css';
 import './CompanyQuality.css';
@@ -538,7 +539,10 @@ export function Sidebar({ currentView, onNavigate, currentUser, onLogout }: Side
       </nav>
 
       {isPrivileged&&qualityCount>0&&currentView!=='settings-data-quality'&&<a href="#" className="quality-sidebar-alert" role="status" onClick={event=>{event.preventDefault();navigate('settings-data-quality');}}><strong>{qualityCount} empresa(s) com avisos</strong><span>Revise datas, certificados e cadastro</span></a>}
-      
+
+      {/* Usuários Online em Tempo Real */}
+      <OnlineUsersWidget currentView={currentView} currentUser={currentUser} collapsed={collapsed} />
+
       {/* Botão de Novidades do Sistema */}
       <div className="sidebar-whats-new-container">
         <button

@@ -93,6 +93,7 @@ interface SectorProgress {
   percent: number;
   totalFields?: number;
   completedFields?: number;
+  totalAmount?: number;
 }
 
 interface CompanyResponsibleItem {
@@ -136,13 +137,18 @@ interface DashboardStats {
   availableMonths?: AvailableMonth[];
 }
 
+import { formatBrl } from '../config/bpoFiscal';
+import { hasSectorAccess } from './ClosingSectorTabs';
+
 // ===== Configuração visual =====
-const SECTOR_CONFIG: Record<string, { label: string; color: string }> = {
-  CONTABIL: { label: 'Contábil', color: '#8b5cf6' },
-  FISCAL: { label: 'Fiscal', color: '#10b981' },
-  PARCELAMENTO: { label: 'Parcelamento', color: '#f59e0b' },
-  DP: { label: 'DP', color: '#3b82f6' },
-  CUSHMAN: { label: 'Cushman', color: '#ef4444' },
+const SECTOR_CONFIG: Record<string, { label: string; color: string; view: string; accessKey: 'CONTABIL' | 'FISCAL' | 'DP' | 'CUSHMAN' | 'BPO' | 'BPO_FISCAL' }> = {
+  CONTABIL: { label: 'Contábil', color: '#8b5cf6', view: 'closings-accounting', accessKey: 'CONTABIL' },
+  FISCAL: { label: 'Fiscal', color: '#10b981', view: 'closings', accessKey: 'FISCAL' },
+  PARCELAMENTO: { label: 'Parcelamento', color: '#f59e0b', view: 'closings', accessKey: 'FISCAL' },
+  DP: { label: 'DP', color: '#3b82f6', view: 'closings-dp', accessKey: 'DP' },
+  CUSHMAN: { label: 'Cushman', color: '#ef4444', view: 'closings-cushman', accessKey: 'CUSHMAN' },
+  BPO: { label: 'BPO Financeiro', color: '#06b6d4', view: 'closings-bpo', accessKey: 'BPO' },
+  BPO_FISCAL: { label: 'BPO Fiscal', color: '#14b8a6', view: 'closings-bpo-fiscal', accessKey: 'BPO_FISCAL' },
 };
 
 const MOVEMENT_GROUPS = [
@@ -610,6 +616,31 @@ export function Dashboard({ currentView, onNavigate, currentUser, onLogout }: Da
     fetchStats(selectedYear, selectedMonth, true);
   }, [selectedYear, selectedMonth]);
 
+  useEffect(() => {
+    let timer: number | null = null;
+    const onRealtime = (e: Event) => {
+      const type = (e as CustomEvent)?.detail?.type;
+      if (
+        type === 'CLOSING_UPDATED' ||
+        type === 'BPO_CLOSING_UPDATED' ||
+        type === 'BPO_FISCAL_CLOSING_UPDATED' ||
+        type === 'CUSHMAN_CLOSING_UPDATED' ||
+        type === 'COMPANY_UPDATED' ||
+        type === 'COMPANY_CREATED'
+      ) {
+        if (timer) window.clearTimeout(timer);
+        timer = window.setTimeout(() => {
+          fetchStats(selectedYear, selectedMonth, false);
+        }, 1200);
+      }
+    };
+    window.addEventListener('app-realtime-update', onRealtime);
+    return () => {
+      window.removeEventListener('app-realtime-update', onRealtime);
+      if (timer) window.clearTimeout(timer);
+    };
+  }, [selectedYear, selectedMonth]);
+
   const availableMonths = (stats?.availableMonths || []).filter(period => Date.UTC(period.year,period.month,1) <= latestPeriod.getTime());
   const currentMonthIdx = availableMonths.findIndex(
     m => m.year === selectedYear && m.month === selectedMonth
@@ -1050,12 +1081,33 @@ export function Dashboard({ currentView, onNavigate, currentUser, onLogout }: Da
                 </div>
                 <div className="progress-grid">
                   {(stats.progress || []).map(sector => {
-                    const cfg = SECTOR_CONFIG[sector.type] || { label: sector.type, color: '#94a3b8' };
+                    const cfg = SECTOR_CONFIG[sector.type] || { label: sector.type, color: '#94a3b8', view: '', accessKey: 'FISCAL' as const };
                     const isFields = progressMode === 'FIELDS' && sector.totalFields !== undefined;
                     const percent = isFields ? (sector.totalFields ? Math.round(((sector.completedFields || 0) / sector.totalFields) * 100) : 0) : sector.percent;
-                    
+                    const canOpen = Boolean(cfg.view) && hasSectorAccess(currentUser, cfg.accessKey);
+                    const bpoFiscalTotalLabel =
+                      sector.type === 'BPO_FISCAL' && typeof sector.totalAmount === 'number'
+                        ? ` · ${formatBrl(sector.totalAmount)}`
+                        : '';
+
                     return (
-                      <div key={sector.type} className="progress-card">
+                      <div
+                        key={sector.type}
+                        className="progress-card"
+                        role={canOpen ? 'button' : undefined}
+                        tabIndex={canOpen ? 0 : undefined}
+                        style={canOpen ? { cursor: 'pointer' } : undefined}
+                        title={canOpen ? `Clique para abrir ${cfg.label}` : undefined}
+                        onClick={() => {
+                          if (canOpen) onNavigate(cfg.view);
+                        }}
+                        onKeyDown={(e) => {
+                          if (canOpen && (e.key === 'Enter' || e.key === ' ')) {
+                            e.preventDefault();
+                            onNavigate(cfg.view);
+                          }
+                        }}
+                      >
                         <div className="progress-header">
                           <h3>{cfg.label}</h3>
                           <span>{percent}%</span>
@@ -1068,9 +1120,20 @@ export function Dashboard({ currentView, onNavigate, currentUser, onLogout }: Da
                         </div>
                         <div className="progress-meta">
                           {isFields ? (
-                            <>{sector.completedFields} de {sector.totalFields} {sector.type === 'PARCELAMENTO' ? 'parcelas' : 'campos'}</>
+                            <>
+                              {sector.completedFields} de {sector.totalFields}{' '}
+                              {sector.type === 'PARCELAMENTO'
+                                ? 'parcelas'
+                                : sector.type === 'BPO' || sector.type === 'BPO_FISCAL'
+                                  ? 'empresas'
+                                  : 'campos'}
+                              {bpoFiscalTotalLabel}
+                            </>
                           ) : (
-                            <>{sector.completed}/{sector.total} concluídos · {sector.inProgress} em andamento</>
+                            <>
+                              {sector.completed}/{sector.total} concluídos · {sector.inProgress} em andamento
+                              {bpoFiscalTotalLabel}
+                            </>
                           )}
                         </div>
                       </div>

@@ -842,7 +842,7 @@ app.put('/api/app-config/:key', async (req, res) => {
   }
 });
 
-const ALL_SECTORS = ['CONTABIL', 'FISCAL', 'PARCELAMENTO', 'DP', 'CUSHMAN'];
+const ALL_SECTORS = ['CONTABIL', 'FISCAL', 'PARCELAMENTO', 'DP', 'CUSHMAN', 'BPO', 'BPO_FISCAL'];
 const ALL_SCREENS = [
   { id: 'dashboard', label: 'Visão Geral' },
   { id: 'analytics', label: 'Gráficos e Indicadores' },
@@ -1977,6 +1977,8 @@ async function computeDashboardPayload(monthStart: Date, userId?: string): Promi
           obligationStartDate: true,
           exitDate: true,
           activeSectors: true,
+          hasBpo: true,
+          hasBpoFiscal: true,
           isSuspended: true,
           suspendedAt: true,
           suspendedReason: true,
@@ -2045,6 +2047,46 @@ async function computeDashboardPayload(monthStart: Date, userId?: string): Promi
           ? (installmentPlans || []).filter((p: any) => companyMap.has(p.companyId) || (userId && p.responsibleId === userId))
           : (installmentPlans || []);
         return computeInstallmentsProgress(scopedPlans, installmentSetting, monthStart, null);
+      }
+      if (type === 'BPO' || type === 'BPO_FISCAL') {
+        const isFiscalBpo = type === 'BPO_FISCAL';
+        const eligible = companies.filter((comp: any) => {
+          const flag = isFiscalBpo ? Boolean(comp.hasBpoFiscal) : Boolean(comp.hasBpo);
+          if (flag) return true;
+          const s = comp.activeSectors;
+          if (!s || s === 'TODOS') return false;
+          return s.split(',').map((x: string) => x.trim().toUpperCase()).includes(type);
+        });
+        const closingByComp = new Map<string, any>(
+          closings.filter((c: any) => c.type === type).map((c: any) => [c.companyId, c])
+        );
+        let completed = 0;
+        let inProgress = 0;
+        let notApplicableCount = 0;
+        let totalAmount = 0;
+        for (const comp of eligible) {
+          const cl = closingByComp.get(comp.id);
+          const st = cl?.status || 'PENDING';
+          if (st === 'NOT_APPLICABLE') notApplicableCount++;
+          else if (st === 'COMPLETED') completed++;
+          else if (st === 'IN_PROGRESS') inProgress++;
+          if (isFiscalBpo && cl?.dashboardMetrics?.totalAmount) {
+            totalAmount += Number(cl.dashboardMetrics.totalAmount) || 0;
+          }
+        }
+        const total = eligible.length - notApplicableCount;
+        const percent = total ? Math.round((completed / total) * 100) : 0;
+        return {
+          type,
+          total,
+          completed,
+          inProgress,
+          pending: Math.max(0, total - completed - inProgress),
+          percent,
+          totalFields: total,
+          completedFields: completed,
+          ...(isFiscalBpo ? { totalAmount: Math.round((totalAmount + Number.EPSILON) * 100) / 100 } : {}),
+        };
       }
       const list = closings.filter((c: any) => {
         if (c.type !== type || c.status === 'NOT_APPLICABLE') return false;
