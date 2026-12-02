@@ -64,12 +64,13 @@ interface SettingsProps {
   onLogout?: () => void;
 }
 
-const SECTORS: { key: 'CONTABIL' | 'FISCAL' | 'PARCELAMENTO' | 'DP' | 'BPO' | 'CUSHMAN'; label: string; color: string }[] = [
+const SECTORS: { key: 'CONTABIL' | 'FISCAL' | 'PARCELAMENTO' | 'DP' | 'BPO' | 'BPO_FISCAL' | 'CUSHMAN'; label: string; color: string }[] = [
   { key: 'CONTABIL', label: 'Contábil', color: '#8b5cf6' },
   { key: 'FISCAL', label: 'Fiscal', color: '#10b981' },
   { key: 'PARCELAMENTO', label: 'Parcelamento', color: '#f59e0b' },
   { key: 'DP', label: 'DP', color: '#3b82f6' },
   { key: 'BPO', label: 'BPO Financeiro', color: '#06b6d4' },
+  { key: 'BPO_FISCAL', label: 'BPO Fiscal', color: '#34d399' },
   { key: 'CUSHMAN', label: 'Cushman', color: '#ef4444' },
 ];
 

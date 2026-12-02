@@ -1,7 +1,7 @@
 export interface UserSectorPermission {
   id?: string;
   userId?: string;
-  sector: 'CONTABIL' | 'FISCAL' | 'PARCELAMENTO' | 'DP' | 'CUSHMAN' | 'BPO';
+  sector: 'CONTABIL' | 'FISCAL' | 'PARCELAMENTO' | 'DP' | 'CUSHMAN' | 'BPO' | 'BPO_FISCAL';
   access: 'NONE' | 'VIEW' | 'EDIT';
 }
 

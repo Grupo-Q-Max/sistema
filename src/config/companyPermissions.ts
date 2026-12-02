@@ -1,4 +1,4 @@
-export type SectorKey = 'FISCAL' | 'DP' | 'CONTABIL' | 'CUSHMAN' | 'PARCELAMENTO' | 'BPO';
+export type SectorKey = 'FISCAL' | 'DP' | 'CONTABIL' | 'CUSHMAN' | 'PARCELAMENTO' | 'BPO' | 'BPO_FISCAL';
 
 export function isPrivilegedUser(user: any): boolean {
   return Boolean(user && (user.role === 'ADMIN' || user.role === 'SOCIO'));
@@ -10,6 +10,13 @@ export function hasSectorPermission(user: any, sector: SectorKey, requireEdit = 
   if (sector === 'BPO' && user.role === 'FINANCEIRO') return true;
   const perm = user.sectorPermissions?.find((p: any) => p.sector === sector);
   if (!perm) {
+    if (sector === 'BPO_FISCAL') {
+      if (user.role === 'FISCAL') return true;
+      const fiscalPerm = user.sectorPermissions?.find((p: any) => p.sector === 'FISCAL');
+      if (fiscalPerm) {
+        return requireEdit ? fiscalPerm.access === 'EDIT' : fiscalPerm.access === 'VIEW' || fiscalPerm.access === 'EDIT';
+      }
+    }
     if (user.role === sector) return true;
     return false;
   }
@@ -33,6 +40,7 @@ export function isUserResponsibleForCompany(
     if (!sector) return true; // Qualquer setor (ex: tela geral de Empresas)
     if (!entrySector) return true; // Responsável geral
     if (sector === 'PARCELAMENTO') return entrySector === 'PARCELAMENTO' || entrySector === 'FISCAL';
+    if (sector === 'BPO_FISCAL') return entrySector === 'BPO_FISCAL' || entrySector === 'FISCAL';
     if (sector === 'CUSHMAN') return entrySector === 'CUSHMAN' || entrySector === 'FISCAL';
     return entrySector === sector;
   };

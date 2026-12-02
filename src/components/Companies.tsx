@@ -34,9 +34,15 @@ import {
   Download,
   ArrowUpDown,
   DollarSign,
+  Receipt,
   Trash2,
   SlidersHorizontal,
 } from 'lucide-react';
+import {
+  DEFAULT_BPO_FISCAL_ITEMS,
+  normalizeBpoFiscalItems,
+  type BpoFiscalItem,
+} from '../config/bpoFiscal';
 import { Sidebar } from './Sidebar';
 import { TableSkeleton, ButtonSpinner } from './LoadingSkeleton';
 import { BulkAssignResponsibleModal } from './BulkAssignResponsibleModal';
@@ -103,6 +109,8 @@ interface Company {
   suspendedReason?: string | null;
   hasBpo?: boolean;
   bpoConfig?: any;
+  hasBpoFiscal?: boolean;
+  bpoFiscalConfig?: any;
   responsibles?: Array<{
     id: string;
     sector?: string | null;
@@ -151,6 +159,7 @@ const SECTOR_OPTIONS = [
   { key: 'DP', label: 'DP' },
   { key: 'CONTABIL', label: 'Contábil' },
   { key: 'BPO', label: 'BPO Financeiro' },
+  { key: 'BPO_FISCAL', label: 'BPO Fiscal' },
   { key: 'CUSHMAN', label: 'Cushman' },
 ];
 
@@ -196,7 +205,7 @@ export function Companies({ currentView, onNavigate, currentUser, onLogout }: Co
   const [filterRegime, setFilterRegime] = useState('ALL');
   const [filterType, setFilterType] = useState('ALL');
   const [filterCert, setFilterCert] = useState('ALL');
-  const [filterSituation, setFilterSituation] = useState<'ACTIVE' | 'BPO' | 'SUSPENDED' | 'INACTIVE' | 'EXTERNAL' | 'ALL'>('ACTIVE');
+  const [filterSituation, setFilterSituation] = useState<'ACTIVE' | 'BPO' | 'BPO_FISCAL' | 'SUSPENDED' | 'INACTIVE' | 'EXTERNAL' | 'ALL'>('ACTIVE');
 
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -278,6 +287,8 @@ export function Companies({ currentView, onNavigate, currentUser, onLogout }: Co
   const [bpoImplementation, setBpoImplementation] = useState('SIM');
   const [bpoCostCenter, setBpoCostCenter] = useState('SIM');
   const [bpoBanks, setBpoBanks] = useState<any[]>([]);
+  const [hasBpoFiscal, setHasBpoFiscal] = useState(false);
+  const [bpoFiscalItems, setBpoFiscalItems] = useState<BpoFiscalItem[]>(DEFAULT_BPO_FISCAL_ITEMS);
 
   // Password visibility toggles
   const [showCertPwd, setShowCertPwd] = useState(false);
@@ -433,6 +444,8 @@ export function Companies({ currentView, onNavigate, currentUser, onLogout }: Co
     setBpoImplementation('SIM');
     setBpoCostCenter('SIM');
     setBpoBanks([]);
+    setHasBpoFiscal(false);
+    setBpoFiscalItems(DEFAULT_BPO_FISCAL_ITEMS.map((item) => ({ ...item })));
 
     setModalError(null);
     setModalSuccess(null);
@@ -507,6 +520,9 @@ export function Companies({ currentView, onNavigate, currentUser, onLogout }: Co
     setBpoImplementation(cfg.implementation || 'SIM');
     setBpoCostCenter(cfg.costCenter || 'SIM');
     setBpoBanks(Array.isArray(cfg.banks) ? cfg.banks : []);
+    setHasBpoFiscal(Boolean(company.hasBpoFiscal));
+    const fiscalCfg = company.bpoFiscalConfig || {};
+    setBpoFiscalItems(normalizeBpoFiscalItems(fiscalCfg.items, true));
 
     setModalError(null);
     setModalSuccess(null);
@@ -665,6 +681,12 @@ export function Companies({ currentView, onNavigate, currentUser, onLogout }: Co
             implementation: bpoImplementation,
             costCenter: bpoCostCenter,
             banks: bpoBanks,
+          }
+        : null,
+      hasBpoFiscal,
+      bpoFiscalConfig: hasBpoFiscal
+        ? {
+            items: normalizeBpoFiscalItems(bpoFiscalItems, true),
           }
         : null,
       transitionStrategy,
@@ -834,11 +856,13 @@ export function Companies({ currentView, onNavigate, currentUser, onLogout }: Co
             ? isCompanyActive && !c.isSuspended
             : filterSituation === 'BPO'
               ? Boolean(c.hasBpo) && !c.exitDate
-              : filterSituation === 'SUSPENDED'
-                ? Boolean(c.isSuspended)
-                : filterSituation === 'INACTIVE'
-                  ? !isCompanyActive && !isExternal
-                  : isExternal;
+              : filterSituation === 'BPO_FISCAL'
+                ? Boolean(c.hasBpoFiscal) && !c.exitDate
+                : filterSituation === 'SUSPENDED'
+                  ? Boolean(c.isSuspended)
+                  : filterSituation === 'INACTIVE'
+                    ? !isCompanyActive && !isExternal
+                    : isExternal;
 
       const matchRegime = filterRegime === 'ALL' || c.taxRegime === filterRegime;
       const matchType = filterType === 'ALL' || c.companyType === filterType;
@@ -856,10 +880,11 @@ export function Companies({ currentView, onNavigate, currentUser, onLogout }: Co
     const active = companies.filter((c) => !c.exitDate && !isExternalInstallmentCompany(c) && !c.isSuspended).length;
     const suspended = companies.filter((c) => c.isSuspended).length;
     const bpo = companies.filter((c) => c.hasBpo && !c.exitDate).length;
+    const bpoFiscal = companies.filter((c) => c.hasBpoFiscal && !c.exitDate).length;
     const external = companies.filter((c) => isExternalInstallmentCompany(c)).length;
     const withCert = companies.filter((c) => c.hasClientCertificate).length;
     const simples = companies.filter((c) => c.taxRegime === 'SIMPLES_NACIONAL' || c.taxRegime === 'SIMPLES_NACIONAL_HIBRIDO').length;
-    return { total, active, suspended, bpo, external, withCert, simples };
+    return { total, active, suspended, bpo, bpoFiscal, external, withCert, simples };
   }, [companies]);
 
   const getRegimeLabel = (val: string) => {
@@ -1164,6 +1189,21 @@ export function Companies({ currentView, onNavigate, currentUser, onLogout }: Co
                   <span>BPO Financeiro</span>
                 </div>
               </div>
+
+              <div
+                className="companies-stat-card"
+                onClick={() => setFilterSituation(filterSituation === 'BPO_FISCAL' ? 'ALL' : 'BPO_FISCAL')}
+                style={{ cursor: 'pointer' }}
+                title="Clique para filtrar apenas empresas com BPO Fiscal"
+              >
+                <div className="companies-stat-icon" style={{ background: 'rgba(16, 185, 129, 0.15)', color: '#10b981' }}>
+                  <Receipt size={22} />
+                </div>
+                <div className="companies-stat-info">
+                  <strong>{stats.bpoFiscal}</strong>
+                  <span>BPO Fiscal</span>
+                </div>
+              </div>
             </div>
 
             {/* Toolbar de Pesquisa & Filtros */}
@@ -1200,6 +1240,7 @@ export function Companies({ currentView, onNavigate, currentUser, onLogout }: Co
                 >
                   <option value="ACTIVE">Situação: Apenas Ativas ({stats.active})</option>
                   <option value="BPO">Situação: BPO Financeiro ({stats.bpo})</option>
+                  <option value="BPO_FISCAL">Situação: BPO Fiscal ({stats.bpoFiscal})</option>
                   <option value="SUSPENDED">Situação: Suspensos ({stats.suspended})</option>
                   <option value="INACTIVE">Situação: Inativas (Saíram)</option>
                   <option value="EXTERNAL">Situação: Externas (Parcelamento)</option>
@@ -2399,6 +2440,132 @@ export function Companies({ currentView, onNavigate, currentUser, onLogout }: Co
                           </div>
                         ))}
                       </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* SEÇÃO 8: BPO FISCAL */}
+                <div className="form-section">
+                  <div className="form-section-title" style={{ color: '#34d399' }}>
+                    <Receipt size={15} />
+                    <span>8. BPO Fiscal</span>
+                  </div>
+
+                  <div style={{ padding: '12px', background: 'rgba(16, 185, 129, 0.08)', borderRadius: '8px', border: '1px solid rgba(16, 185, 129, 0.25)', marginBottom: '14px' }}>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontWeight: 600, color: '#6ee7b7' }}>
+                      <input
+                        type="checkbox"
+                        checked={hasBpoFiscal}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setHasBpoFiscal(checked);
+                          if (checked && bpoFiscalItems.length === 0) {
+                            setBpoFiscalItems(DEFAULT_BPO_FISCAL_ITEMS.map((item) => ({ ...item })));
+                          }
+                        }}
+                        style={{ accentColor: '#10b981', width: 16, height: 16 }}
+                      />
+                      <span>Cliente possui contratação de BPO Fiscal (habilita na aba Fechamento BPO Fiscal)</span>
+                    </label>
+                  </div>
+
+                  {hasBpoFiscal && (
+                    <div style={{ background: 'rgba(30, 41, 59, 0.5)', padding: '12px', borderRadius: '8px', border: '1px solid rgba(255, 255, 255, 0.08)' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
+                        <div>
+                          <span style={{ fontSize: '13px', fontWeight: 600, color: '#34d399', display: 'block' }}>
+                            Tabela Padrão de Cobrança ({bpoFiscalItems.length} itens)
+                          </span>
+                          <span style={{ fontSize: '11px', color: '#94a3b8' }}>
+                            Os valores fixos e unitários ficam salvos aqui; todo mês no fechamento basta alterar a quantidade.
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setBpoFiscalItems([
+                              ...bpoFiscalItems,
+                              {
+                                id: `item-${Date.now()}`,
+                                description: '',
+                                quantity: 0,
+                                unitValue: 0,
+                                isFixed: false,
+                                fixedValue: 0,
+                              },
+                            ])
+                          }
+                          style={{ background: 'none', border: 'none', color: '#34d399', cursor: 'pointer', fontSize: '12px', display: 'flex', alignItems: 'center', gap: '4px', fontWeight: 600 }}
+                        >
+                          <Plus size={14} /> Adicionar Item
+                        </button>
+                      </div>
+
+                      <div style={{ display: 'grid', gridTemplateColumns: '2fr 1.2fr 1.2fr auto', gap: '6px', marginBottom: '6px', fontSize: '11px', fontWeight: 600, color: '#94a3b8', padding: '0 2px' }}>
+                        <span>Descrição</span>
+                        <span>Tipo de Cálculo</span>
+                        <span>Valor Fixo / Unitário (R$)</span>
+                        <span />
+                      </div>
+
+                      {bpoFiscalItems.map((item, idx) => (
+                        <div key={item.id || idx} style={{ display: 'grid', gridTemplateColumns: '2fr 1.2fr 1.2fr auto', gap: '6px', marginBottom: '6px', alignItems: 'center' }}>
+                          <input
+                            type="text"
+                            placeholder="Ex: CONTRATO, AVULSA NFE..."
+                            value={item.description}
+                            onChange={(e) => {
+                              const list = [...bpoFiscalItems];
+                              list[idx] = { ...list[idx], description: e.target.value };
+                              setBpoFiscalItems(list);
+                            }}
+                            style={{ padding: '6px 8px', fontSize: '12px' }}
+                          />
+                          <select
+                            value={item.isFixed ? 'FIXED' : 'UNIT'}
+                            onChange={(e) => {
+                              const isFixed = e.target.value === 'FIXED';
+                              const list = [...bpoFiscalItems];
+                              list[idx] = {
+                                ...list[idx],
+                                isFixed,
+                                fixedValue: isFixed ? (list[idx].fixedValue || list[idx].unitValue) : 0,
+                                unitValue: isFixed ? 0 : (list[idx].unitValue || list[idx].fixedValue),
+                              };
+                              setBpoFiscalItems(list);
+                            }}
+                            style={{ padding: '6px 8px', fontSize: '12px' }}
+                          >
+                            <option value="FIXED">Valor Fixo (Contrato)</option>
+                            <option value="UNIT">Valor Unitário (× Qtde)</option>
+                          </select>
+                          <input
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            placeholder="0,00"
+                            value={item.isFixed ? item.fixedValue : item.unitValue}
+                            onChange={(e) => {
+                              const val = Number(e.target.value) || 0;
+                              const list = [...bpoFiscalItems];
+                              list[idx] = item.isFixed
+                                ? { ...list[idx], fixedValue: val, unitValue: 0 }
+                                : { ...list[idx], unitValue: val, fixedValue: 0 };
+                              setBpoFiscalItems(list);
+                            }}
+                            style={{ padding: '6px 8px', fontSize: '12px' }}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setBpoFiscalItems(bpoFiscalItems.filter((_, i) => i !== idx))}
+                            disabled={bpoFiscalItems.length <= 1}
+                            style={{ background: 'none', border: 'none', color: bpoFiscalItems.length <= 1 ? '#475569' : '#ef4444', cursor: bpoFiscalItems.length <= 1 ? 'not-allowed' : 'pointer' }}
+                            title="Remover item"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      ))}
                     </div>
                   )}
                 </div>

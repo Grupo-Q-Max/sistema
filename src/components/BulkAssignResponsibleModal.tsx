@@ -22,6 +22,7 @@ const SECTOR_OPTIONS = [
   { value: 'DP', label: 'Departamento Pessoal (DP)' },
   { value: 'CONTABIL', label: 'Contábil' },
   { value: 'BPO', label: 'BPO Financeiro' },
+  { value: 'BPO_FISCAL', label: 'BPO Fiscal' },
   { value: '', label: 'Geral (Todos os Setores)' },
 ];
 

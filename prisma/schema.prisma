@@ -43,6 +43,7 @@ enum ClosingType {
   CONTABIL
   PARCELAMENTO
   BPO
+  BPO_FISCAL
 }
 
 enum ClosingStatus {
@@ -214,6 +215,10 @@ model Company {
   // BPO Financeiro
   hasBpo    Boolean @default(false)
   bpoConfig Json?
+
+  // BPO Fiscal
+  hasBpoFiscal    Boolean @default(false)
+  bpoFiscalConfig Json?
 
   legacyData Json? // Origem e pendências da importação, sem inventar datas
 

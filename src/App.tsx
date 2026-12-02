@@ -15,6 +15,7 @@ const PayrollClosings = lazy(() => import('./components/PayrollClosings').then(m
 const AccountingClosings = lazy(() => import('./components/AccountingClosings').then(m => ({ default: m.AccountingClosings })));
 const CushmanClosings = lazy(() => import('./components/CushmanClosings').then(m => ({ default: m.CushmanClosings })));
 const BpoClosings = lazy(() => import('./components/BpoClosings').then(m => ({ default: m.BpoClosings })));
+const BpoFiscalClosings = lazy(() => import('./components/BpoFiscalClosings').then(m => ({ default: m.BpoFiscalClosings })));
 const Companies = lazy(() => import('./components/Companies').then(m => ({ default: m.Companies })));
 const Analytics = lazy(() => import('./components/Analytics').then(m => ({ default: m.Analytics })));
 const Settings = lazy(() => import('./components/Settings').then(m => ({ default: m.Settings })));
@@ -140,6 +141,7 @@ function App() {
     if (hasSectorAccess(user, 'DP')) return 'closings-dp';
     if (hasSectorAccess(user, 'CONTABIL')) return 'closings-accounting';
     if (hasSectorAccess(user, 'BPO')) return 'closings-bpo';
+    if (hasSectorAccess(user, 'BPO_FISCAL')) return 'closings-bpo-fiscal';
     if (hasSectorAccess(user, 'CUSHMAN')) return 'closings-cushman';
     return 'companies';
   };
@@ -166,6 +168,14 @@ function App() {
       target = hasSectorAccess(currentUser, 'FISCAL') ? 'closings'
         : hasSectorAccess(currentUser, 'DP') ? 'closings-dp'
         : hasSectorAccess(currentUser, 'CONTABIL') ? 'closings-accounting'
+        : hasSectorAccess(currentUser, 'BPO_FISCAL') ? 'closings-bpo-fiscal'
+        : hasSectorAccess(currentUser, 'CUSHMAN') ? 'closings-cushman'
+        : fallbackView;
+    } else if (target === 'closings-bpo-fiscal' && !hasSectorAccess(currentUser, 'BPO_FISCAL')) {
+      target = hasSectorAccess(currentUser, 'FISCAL') ? 'closings'
+        : hasSectorAccess(currentUser, 'DP') ? 'closings-dp'
+        : hasSectorAccess(currentUser, 'CONTABIL') ? 'closings-accounting'
+        : hasSectorAccess(currentUser, 'BPO') ? 'closings-bpo'
         : hasSectorAccess(currentUser, 'CUSHMAN') ? 'closings-cushman'
         : fallbackView;
     } else if (target === 'closings-cushman' && !hasSectorAccess(currentUser, 'CUSHMAN')) {
@@ -309,6 +319,8 @@ function App() {
     if (currentView === 'closings-cushman') return <CushmanClosings currentView={currentView} onNavigate={handleNavigate} currentUser={currentUser} onLogout={handleLogout}/>;
 
     if (currentView === 'closings-bpo') return <BpoClosings currentView={currentView} onNavigate={handleNavigate} currentUser={currentUser} onLogout={handleLogout} />;
+
+    if (currentView === 'closings-bpo-fiscal') return <BpoFiscalClosings currentView={currentView} onNavigate={handleNavigate} currentUser={currentUser} onLogout={handleLogout} />;
 
     if (currentView === 'closings-accounting') return <AccountingClosings currentView={currentView} onNavigate={handleNavigate} currentUser={currentUser} onLogout={handleLogout} />;
 

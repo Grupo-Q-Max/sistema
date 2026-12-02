@@ -749,6 +749,31 @@ export function CompanyDetailsModal({
                         )}
                       </div>
                     )}
+
+                    {/* Bloco 6: BPO Fiscal */}
+                    {c.hasBpoFiscal && (
+                      <div className="info-card-block" style={{ borderLeft: '3px solid #10b981', marginTop: '12px' }}>
+                        <h4 style={{ color: '#10b981' }}>BPO Fiscal</h4>
+                        <div className="info-item-row">
+                          <span className="label">Possui BPO Fiscal:</span>
+                          <span className="value" style={{ color: '#10b981', fontWeight: 700 }}>SIM</span>
+                        </div>
+                        {Array.isArray(c.bpoFiscalConfig?.items) && c.bpoFiscalConfig.items.length > 0 && (
+                          <div style={{ marginTop: '8px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                            {c.bpoFiscalConfig.items.map((item: any, idx: number) => (
+                              <div key={item.id || idx} className="info-item-row">
+                                <span className="label">{item.description}:</span>
+                                <span className="value">
+                                  {item.isFixed
+                                    ? `Fixo R$ ${Number(item.fixedValue || 0).toFixed(2).replace('.', ',')}`
+                                    : `Unitário R$ ${Number(item.unitValue || 0).toFixed(2).replace('.', ',')}`}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '16px' }}>

@@ -2,6 +2,7 @@ import {companyExitWhere,companyExitAllowsPeriod,exitDecisionError,exitDecisionV
 import {registerCompanyQuality,invalidateCompanyQualityCache} from './companyQuality';
 import {registerCushman} from './cushman';
 import {registerBpo} from './bpo';
+import {registerBpoFiscal} from './bpoFiscal';
 import {registerAnalytics,invalidateAnalyticsCache} from './analytics';
 import {registerRiskRadar,invalidateRiskRadarCache} from './riskRadar';
 import {registerWorkloadAndHistory} from './workloadAndHistory';
@@ -1147,6 +1148,16 @@ registerBpo(app, prisma, {
   onClosingUpdated: () => {
     invalidateDashboardCache();
     broadcastRealtimeEvent('BPO_CLOSING_UPDATED', {});
+  },
+});
+registerBpoFiscal(app, prisma, {
+  onCompanyUpdated: () => {
+    invalidateAllDataCaches();
+    broadcastRealtimeEvent('COMPANY_UPDATED', {});
+  },
+  onClosingUpdated: () => {
+    invalidateDashboardCache();
+    broadcastRealtimeEvent('BPO_FISCAL_CLOSING_UPDATED', {});
   },
 });
 let lastCompetenceBgSync = 0;
@@ -2708,6 +2719,8 @@ app.post('/api/companies', async (req, res) => {
       notesScope = 'GERAL',
       hasBpo = false,
       bpoConfig,
+      hasBpoFiscal = false,
+      bpoFiscalConfig,
       userId,
     } = req.body;
 
@@ -2789,6 +2802,8 @@ app.post('/api/companies', async (req, res) => {
         notesScope: notesScope || 'GERAL',
         hasBpo: Boolean(hasBpo),
         bpoConfig: bpoConfig || null,
+        hasBpoFiscal: Boolean(hasBpoFiscal),
+        bpoFiscalConfig: bpoFiscalConfig || null,
       },
     });
 
@@ -2964,6 +2979,8 @@ app.put('/api/companies/:id', async (req, res) => {
       notesScope,
       hasBpo,
       bpoConfig,
+      hasBpoFiscal,
+      bpoFiscalConfig,
       isSuspended,
       suspendedAt,
       suspendedReason,
@@ -3071,6 +3088,8 @@ app.put('/api/companies/:id', async (req, res) => {
     if (notesScope !== undefined) updateData.notesScope = notesScope || 'GERAL';
     if (hasBpo !== undefined) updateData.hasBpo = Boolean(hasBpo);
     if (bpoConfig !== undefined) updateData.bpoConfig = bpoConfig;
+    if (hasBpoFiscal !== undefined) updateData.hasBpoFiscal = Boolean(hasBpoFiscal);
+    if (bpoFiscalConfig !== undefined) updateData.bpoFiscalConfig = bpoFiscalConfig;
 
     if (isSuspended !== undefined) {
       updateData.isSuspended = Boolean(isSuspended);
@@ -3273,7 +3292,7 @@ app.post('/api/companies/bulk-responsible', async (req, res) => {
       return res.status(400).json({ error: 'Nenhuma empresa válida selecionada para atribuição.' });
     }
 
-    const VALID_SECTORS = new Set(['FISCAL', 'DP', 'CONTABIL', 'CUSHMAN', 'PARCELAMENTO', 'BPO']);
+    const VALID_SECTORS = new Set(['FISCAL', 'DP', 'CONTABIL', 'CUSHMAN', 'PARCELAMENTO', 'BPO', 'BPO_FISCAL']);
     const rawSector = sector ? String(sector).trim().toUpperCase() : '';
     if (rawSector && !VALID_SECTORS.has(rawSector)) {
       return res.status(400).json({ error: `Setor inválido: ${rawSector}.` });
@@ -3763,10 +3782,13 @@ app.post('/api/users', async (req, res) => {
     const hashedPassword = password ? bcrypt.hashSync(password, 10) : bcrypt.hashSync('123456', 10);
 
     // Constrói permissões de setor
-    const sectorData = ALL_SECTORS.map((s) => {
+    const USER_PERMISSION_SECTORS = ['CONTABIL', 'FISCAL', 'PARCELAMENTO', 'DP', 'BPO', 'BPO_FISCAL', 'CUSHMAN'];
+    const sectorData = USER_PERMISSION_SECTORS.map((s) => {
       const found = sectorPermissions.find((p: any) => p.sector === s);
       if (found) return { sector: s, access: found.access };
       if (role === 'ADMIN' || role === 'SOCIO') return { sector: s, access: 'EDIT' };
+      if (role === 'FINANCEIRO' && s === 'BPO') return { sector: s, access: 'EDIT' };
+      if (role === 'FISCAL' && s === 'BPO_FISCAL') return { sector: s, access: 'EDIT' };
       if (role === 'CUSHMAN' && s === 'CUSHMAN') return { sector: s, access: 'EDIT' };
       if (role === 'CADASTRO') return { sector: s, access: 'NONE' };
       if (role === s) return { sector: s, access: 'EDIT' };
