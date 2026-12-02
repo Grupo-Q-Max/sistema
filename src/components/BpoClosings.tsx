@@ -27,6 +27,7 @@ import { ClosingSectorTabs, hasSectorAccess } from './ClosingSectorTabs';
 import { BulkAssignResponsibleModal } from './BulkAssignResponsibleModal';
 import { CompanyDetailsModal } from './CompanyDetailsModal';
 import { Sidebar } from './Sidebar';
+import { showToast } from '../utils/toast';
 import type { CurrentUser } from '../types/auth';
 import './BpoClosings.css';
 
@@ -209,7 +210,7 @@ export function BpoClosings({ currentView, onNavigate, currentUser, onLogout }: 
         })
       );
     } catch (err: any) {
-      alert(err.message || 'Erro ao salvar alteração.');
+      showToast(err.message || 'Erro ao salvar alteração.', 'error');
     } finally {
       setSavingKey(null);
     }

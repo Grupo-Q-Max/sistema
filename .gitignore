@@ -34,6 +34,7 @@ id_rsa*
 
 # Database dumps
 *.sql
+!prisma/migrations/**/*.sql
 *.xlsx
 *.xls
 scripts/*.json

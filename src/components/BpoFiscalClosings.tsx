@@ -34,6 +34,7 @@ import { ClosingSectorTabs, hasSectorAccess } from './ClosingSectorTabs';
 import { BulkAssignResponsibleModal } from './BulkAssignResponsibleModal';
 import { CompanyDetailsModal } from './CompanyDetailsModal';
 import { Sidebar } from './Sidebar';
+import { showToast } from '../utils/toast';
 import type { CurrentUser } from '../types/auth';
 import './BpoClosings.css';
 import './BpoFiscalClosings.css';
@@ -209,8 +210,9 @@ export function BpoFiscalClosings({ currentView, onNavigate, currentUser, onLogo
         )
       );
       setDirtyRowIds((prev) => ({ ...prev, [row.id]: false }));
+      showToast('Fechamento BPO Fiscal salvo com sucesso!', 'success', 2500);
     } catch (err: any) {
-      alert(err.message || 'Erro ao salvar alteração.');
+      showToast(err.message || 'Erro ao salvar alteração.', 'error');
     } finally {
       setSavingRowId(null);
     }

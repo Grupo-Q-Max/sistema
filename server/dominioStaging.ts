@@ -275,7 +275,6 @@ export function registerDominioStaging(app: any, prisma: any) {
 
       // Registra no log de auditoria
       await logAction(
-        prisma,
         authUser?.id,
         authUser?.email,
         userLabel,
@@ -326,7 +325,6 @@ export function registerDominioStaging(app: any, prisma: any) {
       });
 
       await logAction(
-        prisma,
         authUser?.id,
         authUser?.email,
         userLabel,

@@ -104,10 +104,11 @@ function App() {
 
   // Colaboração em tempo real (SSE - Server-Sent Events)
   useEffect(() => {
-    if (!currentUser) return;
+    if (!currentUser?.sessionToken) return;
     let eventSource: EventSource | null = null;
     try {
-      eventSource = new EventSource(`${API}/api/events`);
+      const sseToken = encodeURIComponent(currentUser.sessionToken);
+      eventSource = new EventSource(`${API}/api/events?token=${sseToken}`);
       eventSource.onmessage = (event) => {
         try {
           const data = JSON.parse(event.data);

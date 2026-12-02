@@ -3,6 +3,16 @@ import {registerCompanyQuality,invalidateCompanyQualityCache} from './companyQua
 import {registerCushman} from './cushman';
 import {registerBpo} from './bpo';
 import {registerBpoFiscal} from './bpoFiscal';
+import {
+  encryptPassword,
+  decryptPassword,
+  encryptBpoConfig,
+  decryptBpoConfig,
+  createCorsMiddleware,
+  createApiAuthMiddleware,
+} from './security';
+import { registerAuthRoutes } from './routes/auth';
+import { registerColumnRoutes } from './routes/columns';
 import {registerAnalytics,invalidateAnalyticsCache} from './analytics';
 import {registerRiskRadar,invalidateRiskRadarCache} from './riskRadar';
 import {registerWorkloadAndHistory} from './workloadAndHistory';
@@ -15,23 +25,21 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {externalCompaniesExcluded} from '../src/config/installmentCompanies';
-import { normalizeLoginEmail, verifyLoginPassword } from './authPassword';
-import { issueSession, getSessionSecret, resolveAuthenticatedUser, invalidateAuthUserCache, registerInstallments } from './installments';
+import { resolveAuthenticatedUser, invalidateAuthUserCache, registerInstallments } from './installments';
 import { queryClosingsBySectorAndRange, queryClosingsForDashboard, queryFiscalReinfMap, queryFallbackClosingsForPeriods } from './cleanClosingsSql';
 import { createAccountingYearEngine } from './accountingYear';
-import { ACCOUNTING_COLUMNS, ACCOUNTING_API_VERSION, accountingYear, accountingMonth, annualColumnActive, annualValues, accountingProgress } from '../src/config/accountingColumns';
+import { ACCOUNTING_API_VERSION, accountingYear, accountingMonth, annualColumnActive, annualValues, accountingProgress } from '../src/config/accountingColumns';
 import { createRolloverEngine, replicatedData, isColumnReplicable, propagateReplicableColumnToFutureMonths, syncAllFutureClosingsWithAnteriorReplicables } from './monthRollover';
 import { formatCompanyCode } from '../src/utils/codeSort';
-import { latestOpenPeriod, periodIsOpen, blockedPeriodMessage, setManualLatestPeriod, normalizePeriod } from '../src/config/competenceCalendar';
+import { latestOpenPeriod, periodIsOpen, blockedPeriodMessage, setManualLatestPeriod } from '../src/config/competenceCalendar';
 import { PAYROLL_API_VERSION, resolveColumnKey, effectiveFieldConfig, validateFieldConfig, validatePayrollValue } from '../src/config/payrollColumns';
-import { isColumnActive, validateVisibility, calculateColumnProgress, isColumnComplete } from '../src/config/columnVisibility';
+import { isColumnActive, validateVisibility, calculateColumnProgress } from '../src/config/columnVisibility';
 import { validatePopup, effectivePopup, FISCAL_POPUPS } from '../src/config/fiscalPopups';
 import { applyFiscalRegimeRules, normalizeFiscalRegimeRules, setActiveFiscalRegimeRules, type FiscalRegimeNaMap } from '../src/config/fiscalRegimeRules';
 import { computeInstallmentsProgress } from '../src/config/installments';
 import { buildUserCompanyPrismaFilter, canUserEditCompany, isPrivilegedUser, companyBelongsToSector } from '../src/config/companyPermissions';
 import { normalizeCompanyCatalog, type CompanyCatalogConfig } from '../src/config/systemCatalogs';
 import express from 'express';
-import cors from 'cors';
 import compression from 'compression';
 import { PrismaClient } from '@prisma/client';
 import { PrismaMariaDb } from '@prisma/adapter-mariadb';
@@ -106,7 +114,7 @@ export async function logAction(
   }
 }
 
-app.use(cors());
+app.use(createCorsMiddleware());
 
 // Cabeçalhos de Proteção HTTP (Anti-Clickjacking, Anti-MIME-Sniffing e Referrer Policy)
 app.use((_req, res, next) => {
@@ -119,31 +127,13 @@ app.use((_req, res, next) => {
 
 app.use(express.json());
 
-// Controle de Força Bruta no Login (Sliding Window em Memória)
-const loginAttempts = new Map<string, { count: number; resetAt: number }>();
-function checkLoginRateLimit(ip: string): { allowed: boolean; waitSeconds?: number } {
-  const now = Date.now();
-  const entry = loginAttempts.get(ip);
-  if (!entry || now > entry.resetAt) {
-    loginAttempts.set(ip, { count: 1, resetAt: now + 15 * 60 * 1000 });
-    return { allowed: true };
-  }
-  if (entry.count >= 5) {
-    const waitSeconds = Math.ceil((entry.resetAt - now) / 1000);
-    return { allowed: false, waitSeconds };
-  }
-  entry.count++;
-  return { allowed: true };
-}
-function resetLoginRateLimit(ip: string) {
-  loginAttempts.delete(ip);
-}
-
 const KNOWN_API_PREFIXES = [
   '/closings',
   '/companies',
   '/columns',
   '/accounting-closings',
+  '/bpo-closings',
+  '/bpo-fiscal-closings',
   '/cushman-closings',
   '/cushman-companies',
   '/installments',
@@ -200,6 +190,11 @@ app.use((req, res, next) => {
 
   next();
 });
+
+// ========================
+// AUTENTICAÇÃO GLOBAL DA API (/api/*)
+// ========================
+app.use(createApiAuthMiddleware(prisma));
 
 // ========================
 // REAL-TIME COLLABORATION (SSE - Server-Sent Events)
@@ -862,241 +857,9 @@ const ALL_SCREENS = [
 ];
 
 // ========================
-// 1. AUTENTICAÇÃO
+// 1. AUTENTICAÇÃO (modularizada em server/routes/auth.ts)
 // ========================
-app.post('/api/login', async (req, res) => {
-  const clientIp = getClientIp(req);
-  try {
-    const rateCheck = checkLoginRateLimit(clientIp);
-    if (!rateCheck.allowed) {
-      return res.status(429).json({ error: `Muitas tentativas de login incorretas. Tente novamente em ${rateCheck.waitSeconds} segundos.` });
-    }
-
-    const { password } = req.body;
-    const email = normalizeLoginEmail(req.body.email);
-    if (!email) {
-      return res.status(400).json({ error: 'E-mail ou usuário é obrigatório' });
-    }
-
-    const user = await prisma.user.findFirst({
-      where: {
-        OR: [
-          { email },
-          { email: `${email}@grupoqmax.com.br` },
-          { email: `${email.replace(/_/g, '.')}@grupoqmax.com.br` },
-          { email: `${email}@fechamento.com.br` },
-          { email: `${email}@qmax.com` }
-        ]
-      },
-      include: {
-        sectorPermissions: true,
-        screenPermissions: true,
-        responsibleAssignments: { select: { companyId: true, sector: true } },
-        companyAccess: {
-          include: { company: { select: { id: true, name: true, cnpj: true } } },
-        },
-      },
-    });
-
-    if (!user) {
-      await logAction(
-        null,
-        email,
-        'Desconhecido',
-        'LOGIN_FALHA',
-        'AUTENTICACAO',
-        null,
-        { motivo: 'Credenciais inválidas' },
-        clientIp
-      );
-      return res.status(401).json({ error: 'E-mail ou senha incorretos.' });
-    }
-
-    if (!user.active) {
-      await logAction(
-        user.id,
-        user.email,
-        user.name || 'Usuário Inativo',
-        'LOGIN_FALHA',
-        'AUTENTICACAO',
-        user.id,
-        { motivo: 'Usuário inativo' },
-        clientIp
-      );
-      return res.status(403).json({ error: 'Usuário inativo. Contate o administrador.' });
-    }
-
-    if(typeof password!=='string'||!password) {
-      await logAction(
-        user.id,
-        user.email,
-        user.name || 'Usuário',
-        'LOGIN_FALHA',
-        'AUTENTICACAO',
-        user.id,
-        { motivo: 'Senha não informada' },
-        clientIp
-      );
-      return res.status(401).json({ error: 'Informe sua senha.' });
-    }
-
-    const valid=verifyLoginPassword(user.password,password);
-    if(!valid) {
-      await logAction(
-        user.id,
-        user.email,
-        user.name || 'Usuário',
-        'LOGIN_FALHA',
-        'AUTENTICACAO',
-        user.id,
-        { motivo: 'Credenciais inválidas' },
-        clientIp
-      );
-      return res.status(401).json({ error: 'E-mail ou senha incorretos.' });
-    }
-
-    // Sucesso no Login: zera contador de rate-limit
-    resetLoginRateLimit(clientIp);
-
-    void logAction(
-      user.id,
-      user.email,
-      user.name || 'Usuário',
-      'LOGIN',
-      'AUTENTICACAO',
-      user.id,
-      { motivo: 'Login realizado com sucesso', role: user.role },
-      clientIp
-    );
-
-    const { password: _, ...userSafe } = user;
-    res.json({ ...userSafe, sessionToken: issueSession(user.id, getSessionSecret()) });
-  } catch (error) {
-    console.error('Erro no login:', error);
-    res.status(500).json({ error: 'Erro ao processar login' });
-  }
-});
-
-app.post('/api/session/refresh', async (req, res) => {
-  try {
-    const resolved = await resolveAuthenticatedUser(prisma, req);
-    if (!resolved) {
-      return res.status(401).json({ error: 'Sessão inválida.' });
-    }
-    if (!resolved.active) {
-      return res.status(403).json({ error: 'Usuário inativo.' });
-    }
-    const fullUser = await prisma.user.findUnique({
-      where: { id: resolved.id },
-      include: {
-        sectorPermissions: true,
-        screenPermissions: true,
-        responsibleAssignments: { select: { companyId: true, sector: true } },
-        companyAccess: {
-          include: { company: { select: { id: true, name: true, cnpj: true } } },
-        },
-      },
-    });
-    if (!fullUser || !fullUser.active) {
-      return res.status(401).json({ error: 'Usuário não disponível.' });
-    }
-    const { password: _, ...userSafe } = fullUser;
-    res.json({ ...userSafe, sessionToken: issueSession(fullUser.id, getSessionSecret()) });
-  } catch (error) {
-    console.error('Erro ao renovar sessão:', error);
-    res.status(500).json({ error: 'Erro ao renovar sessão' });
-  }
-});
-
-app.post('/api/logout', async (req, res) => {
-  const clientIp = getClientIp(req);
-  try {
-    const { userId, userEmail, userName } = req.body;
-    if (userId || userEmail) {
-      void logAction(
-        userId || null,
-        userEmail || null,
-        userName || 'Usuário',
-        'LOGOUT',
-        'AUTENTICACAO',
-        userId || null,
-        { motivo: 'Logout efetuado com sucesso' },
-        clientIp
-      );
-    }
-    res.json({ success: true });
-  } catch (error) {
-    console.error('Erro no logout:', error);
-    res.status(500).json({ error: 'Erro ao registrar logout' });
-  }
-});
-
-// Endpoint seguro para troca de senha pelo próprio usuário ou admin autenticado
-app.post('/api/user/change-password', async (req, res) => {
-  const clientIp = getClientIp(req);
-  try {
-    const actor = await resolveAuthenticatedUser(prisma, req);
-    if (!actor) {
-      return res.status(401).json({ error: 'Sessão necessária para alterar a senha. Faça login novamente.' });
-    }
-
-    const { userId, currentPassword, newPassword } = req.body;
-    const targetUserId = userId || actor.id;
-
-    if (!newPassword || typeof newPassword !== 'string' || newPassword.trim().length < 6) {
-      return res.status(400).json({ error: 'A nova senha deve ter no mínimo 6 caracteres.' });
-    }
-
-    const targetUser = await prisma.user.findUnique({ where: { id: targetUserId } });
-    if (!targetUser) {
-      return res.status(404).json({ error: 'Usuário não encontrado.' });
-    }
-
-    const isSelf = actor.id === targetUserId;
-    if (isSelf) {
-      if (!currentPassword) {
-        return res.status(400).json({ error: 'Informe sua senha atual para continuar.' });
-      }
-      const valid = verifyLoginPassword(targetUser.password, currentPassword);
-      if (!valid) {
-        return res.status(401).json({ error: 'A senha atual digitada está incorreta.' });
-      }
-    } else {
-      if (!isPrivilegedUser(actor)) {
-        return res.status(403).json({ error: 'Permissão negada. Apenas Administradores e Sócios podem alterar senhas de outros usuários.' });
-      }
-      if (actor.role === 'SOCIO' && targetUser.role === 'ADMIN') {
-        return res.status(403).json({ error: 'Sócios não podem alterar a senha de administradores.' });
-      }
-    }
-
-    const hashedPassword = bcrypt.hashSync(newPassword.trim(), 10);
-    await prisma.user.update({
-      where: { id: targetUserId },
-      data: { password: hashedPassword },
-    });
-
-    await logAction(
-      actor.id,
-      actor.email,
-      actor.name || actor.email,
-      'ALTEROU_SENHA',
-      'USUARIO',
-      targetUser.id,
-      {
-        alvoEmail: targetUser.email,
-        alvoNome: targetUser.name,
-        alteradoPorAdmin: !isSelf,
-      },
-      clientIp
-    );
-
-    res.json({ success: true, message: 'Senha alterada com sucesso!' });
-  } catch (error) {
-    console.error('Erro ao alterar senha:', error);
-    res.status(500).json({ error: 'Erro ao alterar a senha.' });
-  }
-});
+registerAuthRoutes(app, prisma, { getClientIp, logAction });
 
 // ========================
 // 2. DASHBOARD METRICS & ROLLOVER ENGINE
@@ -1406,7 +1169,6 @@ app.get('/api/closings', async (req, res) => {
     const y = monthStart.getUTCFullYear();
     const m = monthStart.getUTCMonth();
     const nextMonthStart = new Date(Date.UTC(y, m + 1, 1));
-    const prevMonthStart = new Date(Date.UTC(y, m - 1, 1));
     const openLatest = latestOpenPeriod();
 
     triggerBackgroundRolloverCheck();
@@ -2428,57 +2190,8 @@ app.get('/api/dashboard', async (req, res) => {
   }
 });
 
-// ========================
-// ========================
-// CRYPTO HELPERS (AES-256-CBC)
-// ========================
-import crypto from 'crypto';
-
-const PRIMARY_KEY = process.env.ENCRYPTION_KEY || 'fechamento-target-super-secret-key-32b!';
-const LEGACY_KEY = 'fechamento-target-super-secret-key-32b!';
-const ENC_KEY = crypto.createHash('sha256').update(PRIMARY_KEY).digest();
-const LEGACY_ENC_KEY = crypto.createHash('sha256').update(LEGACY_KEY).digest();
-
-function encryptPassword(text: string | null | undefined): string | null {
-  if (!text || typeof text !== 'string' || text.trim() === '') return null;
-  if (text.startsWith('enc:')) return text;
-  const iv = crypto.randomBytes(16);
-  const cipher = crypto.createCipheriv('aes-256-cbc', ENC_KEY, iv);
-  let encrypted = cipher.update(text, 'utf8', 'hex');
-  encrypted += cipher.final('hex');
-  return `enc:${iv.toString('hex')}:${encrypted}`;
-}
-
-function decryptPassword(cipherText: string | null | undefined): string | null {
-  if (!cipherText || typeof cipherText !== 'string' || cipherText.trim() === '') return null;
-  if (!cipherText.startsWith('enc:')) return cipherText;
-  try {
-    const parts = cipherText.split(':');
-    if (parts.length !== 3) return cipherText;
-    const iv = Buffer.from(parts[1], 'hex');
-    const encrypted = parts[2];
-    
-    // Tenta descriptografar primeiro com a chave primária
-    try {
-      const decipher = crypto.createDecipheriv('aes-256-cbc', ENC_KEY, iv);
-      let decrypted = decipher.update(encrypted, 'hex', 'utf8');
-      decrypted += decipher.final('utf8');
-      return decrypted;
-    } catch {
-      // Se a chave primária diferir da legada e falhar, recorre à chave legada (rotação de chave transparente)
-      if (PRIMARY_KEY !== LEGACY_KEY) {
-        const decipher = crypto.createDecipheriv('aes-256-cbc', LEGACY_ENC_KEY, iv);
-        let decrypted = decipher.update(encrypted, 'hex', 'utf8');
-        decrypted += decipher.final('utf8');
-        return decrypted;
-      }
-      throw new Error('Falha na descriptografia da chave');
-    }
-  } catch (err) {
-    console.error('Erro ao descriptografar senha:', err);
-    return cipherText;
-  }
-}
+// Crypto helpers (encryptPassword, decryptPassword, encryptBpoConfig, decryptBpoConfig)
+// agora residem em server/security.ts
 
 function parseBrDate(val: any): Date | null {
   if (!val) return null;
@@ -2612,6 +2325,7 @@ async function fetchFormattedCompanies(includeDeleted = false): Promise<any[]> {
   const formatted = companies.map((c: any) => ({
     ...c,
     code: formatCompanyCode(c.code) || null,
+    bpoConfig: decryptBpoConfig(c.bpoConfig),
     certificatePasswordDecrypted: decryptPassword(c.certificatePassword),
     ginfessPasswordDecrypted: decryptPassword(c.ginfessPassword),
     gissOnlinePasswordDecrypted: decryptPassword(c.gissOnlinePassword),
@@ -2660,6 +2374,7 @@ app.get('/api/companies/:id', async (req, res, next) => {
     const formatted = {
       ...company,
       code: formatCompanyCode(company.code) || null,
+      bpoConfig: decryptBpoConfig(company.bpoConfig),
       certificatePasswordDecrypted: decryptPassword(company.certificatePassword),
       ginfessPasswordDecrypted: decryptPassword(company.ginfessPassword),
       gissOnlinePasswordDecrypted: decryptPassword(company.gissOnlinePassword),
@@ -2801,7 +2516,7 @@ app.post('/api/companies', async (req, res) => {
         notes: notes ? notes.trim() : null,
         notesScope: notesScope || 'GERAL',
         hasBpo: Boolean(hasBpo),
-        bpoConfig: bpoConfig || null,
+        bpoConfig: bpoConfig ? encryptBpoConfig(bpoConfig) : null,
         hasBpoFiscal: Boolean(hasBpoFiscal),
         bpoFiscalConfig: bpoFiscalConfig || null,
       },
@@ -3087,7 +2802,7 @@ app.put('/api/companies/:id', async (req, res) => {
     if (notes !== undefined) updateData.notes = notes ? notes.trim() : null;
     if (notesScope !== undefined) updateData.notesScope = notesScope || 'GERAL';
     if (hasBpo !== undefined) updateData.hasBpo = Boolean(hasBpo);
-    if (bpoConfig !== undefined) updateData.bpoConfig = bpoConfig;
+    if (bpoConfig !== undefined) updateData.bpoConfig = bpoConfig ? encryptBpoConfig(bpoConfig) : null;
     if (hasBpoFiscal !== undefined) updateData.hasBpoFiscal = Boolean(hasBpoFiscal);
     if (bpoFiscalConfig !== undefined) updateData.bpoFiscalConfig = bpoFiscalConfig;
 
@@ -3650,8 +3365,6 @@ app.get('/api/alerts/summary', async (req, res) => {
     proxyAlerts.sort((a, b) => a.daysRemaining - b.daysRemaining);
 
     // Parcelamentos com pendências no mês
-    const curYear = today.getFullYear();
-    const curMonth = today.getMonth() + 1;
     let pendingInstallments: any[] = [];
     try {
       const activePlans = await prisma.installmentPlan.findMany({
@@ -4155,11 +3868,10 @@ app.post('/api/users/:id/offboard', async (req, res) => {
     }
 
     // 3. Log de Auditoria
-    const actorUser = actorId ? await prisma.user.findUnique({ where: { id: actorId } }) : null;
     await logAction(
-      actorId || null,
-      actorUser?.email || '',
-      actorUser?.name || 'Administrador',
+      actor.id || null,
+      actor.email || '',
+      actor.name || 'Administrador',
       'DESLIGOU_USUARIO',
       'USUARIO',
       targetUser.id,
@@ -4280,174 +3992,16 @@ app.delete('/api/users/:id', async (req, res) => {
 });
 
 // ========================
-// 5. COLUNAS DINÂMICAS DOS SETORES
+// 5. COLUNAS DINÂMICAS DOS SETORES (modularizada em server/routes/columns.ts)
 // ========================
-app.get('/api/columns', async (req, res) => {
-  try {
-    const columns = await prisma.departmentColumn.findMany({
-      orderBy: { orderIndex: 'asc' },
-    });
-    res.json(columns.map((col: any) => ({ ...col, columnKey: resolveColumnKey(col) })));
-  } catch (error) {
-    console.error(error);
-    res.status(500).json({ error: 'Erro ao buscar colunas' });
-  }
-});
-
-app.post('/api/columns', async (req, res) => {
-  try {
-    const { department, name, inputType = 'TEXT', replicates = false, countsProgress = false, isEditable = true, orderIndex, popupConfig, visibilityConfig, fieldConfig, isActive } = req.body;
-    if (fieldConfig !== undefined) { const error = validateFieldConfig(fieldConfig); if (error) return res.status(400).json({ error }); }
-    if (inputType === 'SELECT' && !effectiveFieldConfig({ department, name, fieldConfig }).options.length) return res.status(400).json({ error: 'Informe as opções da lista.' });
-    if (visibilityConfig !== undefined) { const error = validateVisibility(visibilityConfig); if (error) return res.status(400).json({ error }); }
-    if (popupConfig !== undefined) { const error = validatePopup(popupConfig); if (error) return res.status(400).json({ error }); }
-
-    if (!department || !name) {
-      return res.status(400).json({ error: 'Departamento e Nome são obrigatórios' });
-    }
-
-    let nextOrder = orderIndex;
-    if (nextOrder === undefined) {
-      const last = await prisma.departmentColumn.findFirst({
-        where: { department },
-        orderBy: { orderIndex: 'desc' },
-      });
-      nextOrder = (last?.orderIndex ?? 0) + 1;
-    }
-
-    const key = resolveColumnKey({ department, name, inputType });
-    if (key) {
-      const existing = await prisma.departmentColumn.findMany({ where: { department } });
-      if (existing.some((col: any) => resolveColumnKey(col) === key)) return res.status(400).json({ error: 'Já existe uma coluna vinculada a este campo do setor.' });
-    }
-    const column = await prisma.departmentColumn.create({
-      data: {
-        department,
-        name,
-        inputType,
-        columnKey: key,
-        isActive: isActive !== false,
-        ...(fieldConfig !== undefined ? { fieldConfig } : {}),
-        ...(visibilityConfig !== undefined ? { visibilityConfig } : {}),
-        ...(popupConfig !== undefined ? { popupConfig } : {}),
-        replicates: Boolean(replicates),
-        countsProgress: Boolean(countsProgress),
-        isEditable: Boolean(isEditable),
-        orderIndex: Number(nextOrder),
-      },
-    });
-
-    invalidateDashboardCache();
-    res.status(201).json(column);
-  } catch (error) {
-    console.error('Erro ao criar coluna:', error);
-    res.status(500).json({ error: 'Erro ao criar coluna' });
-  }
-});
-
-app.put('/api/columns/:id', async (req, res) => {
-  try {
-    const { id } = req.params;
-    const { department, name, inputType, replicates, countsProgress, isEditable, orderIndex, popupConfig, visibilityConfig, fieldConfig, isActive } = req.body;
-    const existing = await prisma.departmentColumn.findUnique({ where: { id } });
-    if (!existing) return res.status(404).json({ error: 'Coluna não encontrada.' });
-    const stableKey = resolveColumnKey(existing);
-    if(existing.department==='CONTABIL'&&stableKey){
-      const template=ACCOUNTING_COLUMNS.find(column=>column.key===stableKey);
-      if(department!==undefined&&department!=='CONTABIL')return res.status(400).json({error:'Mantenha o setor Contábil deste campo anual.'});
-      if(template&&inputType!==undefined&&inputType!==template.inputType)return res.status(400).json({error:'Mantenha o tipo original deste campo contábil.'});
-    }
-
-    if (['FISCAL','CUSHMAN'].includes(existing.department) && stableKey && existing.inputType === 'POPUP' && ((department !== undefined && department !== existing.department) || (inputType !== undefined && inputType !== 'POPUP'))) return res.status(400).json({ error: 'Mantenha o setor e o tipo Popup desta obrigação para preservar seus dados.' });
-    if (visibilityConfig !== undefined) { const error = validateVisibility(visibilityConfig); if (error) return res.status(400).json({ error }); }
-    if (popupConfig !== undefined) { const error = validatePopup(popupConfig); if (error) return res.status(400).json({ error }); }
-
-    if (fieldConfig !== undefined) { const error = validateFieldConfig(fieldConfig); if (error) return res.status(400).json({ error }); }
-    if ((inputType ?? existing.inputType) === 'SELECT' && !effectiveFieldConfig({ ...existing, fieldConfig: fieldConfig ?? existing.fieldConfig }).options.length) return res.status(400).json({ error: 'Informe as opções da lista.' });
-    if (existing.department === 'DP' && stableKey) {
-      if (department !== undefined && department !== 'DP') return res.status(400).json({ error: 'Mantenha esta coluna no DP para preservar seus dados.' });
-      const fixedTypes: Record<string,string> = { dp_reinf_fiscal: 'READONLY', dp_qtde_funcionarios: 'NUMBER', dp_sd_senha: 'PASSWORD' };
-      if (fixedTypes[stableKey] && inputType !== undefined && inputType !== fixedTypes[stableKey]) return res.status(400).json({ error: 'O tipo desta coluna DP precisa ser preservado.' });
-      if (stableKey === 'dp_reinf_fiscal' && (isEditable === true || countsProgress === true || replicates === true)) return res.status(400).json({ error: 'REINF do Fiscal deve permanecer somente leitura, sem progresso ou replicação no DP.' });
-    }
-    const data: any = {};
-    if (isActive !== undefined) data.isActive = Boolean(isActive);
-    if (fieldConfig !== undefined) data.fieldConfig = fieldConfig;
-    const nextKey = stableKey || resolveColumnKey({ ...existing, department: department ?? existing.department, inputType: inputType ?? existing.inputType, name: name ?? existing.name });
-    if (nextKey) {
-      const others = await prisma.departmentColumn.findMany({ where: { department: department ?? existing.department, id: { not: id } } });
-      if (others.some((col: any) => resolveColumnKey(col) === nextKey)) return res.status(400).json({ error: 'Já existe uma coluna vinculada a este campo do setor.' });
-      data.columnKey = nextKey;
-    }
-    if (visibilityConfig !== undefined) data.visibilityConfig = visibilityConfig;
-    if (popupConfig !== undefined) data.popupConfig = popupConfig;
-    if (department !== undefined) data.department = department;
-    if (name !== undefined) data.name = name;
-    if (inputType !== undefined) data.inputType = inputType;
-    if (replicates !== undefined) data.replicates = Boolean(replicates);
-    if (countsProgress !== undefined) data.countsProgress = Boolean(countsProgress);
-    if (isEditable !== undefined) data.isEditable = Boolean(isEditable);
-    if (orderIndex !== undefined) data.orderIndex = Number(orderIndex);
-
-    const column = await prisma.departmentColumn.update({
-      where: { id },
-      data,
-    });
-
-    if (column.department === 'CONTABIL' && column.columnKey?.startsWith('cont_mes_') && data.fieldConfig !== undefined) {
-      await prisma.departmentColumn.updateMany({
-        where: { department: 'CONTABIL', columnKey: { startsWith: 'cont_mes_' }, id: { not: column.id } },
-        data: { fieldConfig: data.fieldConfig }
-      });
-    }
-
-    invalidateDashboardCache();
-    res.json(column);
-  } catch (error) {
-    console.error('Erro ao atualizar coluna:', error);
-    res.status(500).json({ error: 'Erro ao atualizar coluna' });
-  }
-});
-
-app.delete('/api/columns/:id', async (req, res) => {
-  try {
-    const { id } = req.params;
-    await prisma.departmentColumn.delete({ where: { id } });
-    invalidateDashboardCache();
-    broadcastRealtimeEvent('COLUMNS_CHANGED', { columnId: id });
-    res.json({ success: true, message: 'Coluna excluída com sucesso' });
-  } catch (error) {
-    console.error('Erro ao excluir coluna:', error);
-    res.status(500).json({ error: 'Erro ao excluir coluna' });
-  }
-});
-
-// Reordenar colunas
-app.post('/api/columns/reorder', async (req, res) => {
-  try {
-    const { columnIds } = req.body; // array ordenado de IDs
-    if (!Array.isArray(columnIds)) {
-      return res.status(400).json({ error: 'columnIds deve ser um array' });
-    }
-
-    await Promise.all(
-      columnIds.map((id: any, idx: number) =>
-        typeof id === 'string' && id
-          ? prisma.departmentColumn.update({
-              where: { id },
-              data: { orderIndex: idx + 1 },
-            }).catch((e: any) => console.warn(`Falha ao reordenar coluna ${id}:`, e.message))
-          : Promise.resolve()
-      )
-    );
-
-    invalidateDashboardCache();
-    broadcastRealtimeEvent('COLUMNS_CHANGED', {});
-    res.json({ success: true });
-  } catch (error) {
-    console.error('Erro ao reordenar colunas:', error);
-    res.status(500).json({ error: 'Erro ao reordenar colunas' });
-  }
+registerColumnRoutes(app, prisma, {
+  resolveColumnKey,
+  validateFieldConfig,
+  effectiveFieldConfig,
+  validateVisibility,
+  validatePopup,
+  invalidateDashboardCache,
+  broadcastRealtimeEvent,
 });
 
 // ========================

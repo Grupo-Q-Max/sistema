@@ -2,7 +2,9 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.tsx'
+import { ToastContainer } from './components/ToastContainer.tsx'
 import './ui-theme.css'
+import { API } from './api'
 
 // Blindagem contra extensões de tradução do navegador (Google Translate) que modificam o DOM
 // e causam o erro: NotFoundError: Failed to execute 'insertBefore' on 'Node'
@@ -26,19 +28,26 @@ if (typeof window !== 'undefined') {
   };
 
   // Interceptor global de fetch: anexa automaticamente o Authorization Bearer
-  // com o token da sessão ativa armazenado no localStorage
+  // apenas para requisições destinadas à nossa própria API (nunca vaza token para domínios externos)
   const originalFetch = window.fetch;
   window.fetch = function (input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
     try {
-      const rawUser = localStorage.getItem('fechamento_user');
-      if (rawUser) {
-        const user = JSON.parse(rawUser);
-        if (user?.sessionToken) {
-          const reqHeaders = new Headers(init?.headers || {});
-          if (!reqHeaders.has('Authorization')) {
-            reqHeaders.set('Authorization', `Bearer ${user.sessionToken}`);
+      const targetUrl = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const isRelative = targetUrl.startsWith('/');
+      const isSameOrigin = targetUrl.startsWith(window.location.origin);
+      const isConfiguredApi = Boolean(API) && targetUrl.startsWith(API);
+
+      if (isRelative || isSameOrigin || isConfiguredApi) {
+        const rawUser = localStorage.getItem('fechamento_user');
+        if (rawUser) {
+          const user = JSON.parse(rawUser);
+          if (user?.sessionToken) {
+            const reqHeaders = new Headers(init?.headers || (input instanceof Request ? input.headers : undefined));
+            if (!reqHeaders.has('Authorization')) {
+              reqHeaders.set('Authorization', `Bearer ${user.sessionToken}`);
+            }
+            init = { ...init, headers: reqHeaders };
           }
-          init = { ...init, headers: reqHeaders };
         }
       }
     } catch {
@@ -59,5 +68,6 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator && import.meta
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <App />
+    <ToastContainer />
   </StrictMode>,
 )

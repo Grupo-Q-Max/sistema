@@ -388,7 +388,7 @@ export function registerRiskRadar(app: any, prisma: any) {
           };
         });
 
-        const overloadedResp = formattedResponsibles.find(r => r.isOverloaded && pendingSectors.includes(r.sector.toUpperCase()));
+        const overloadedResp = formattedResponsibles.find((r: any) => r.isOverloaded && pendingSectors.includes(r.sector.toUpperCase()));
         if (overloadedResp) {
           score += 15;
           overloadedAnalystsCount++;

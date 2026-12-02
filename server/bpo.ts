@@ -43,6 +43,42 @@ export function registerBpo(
     }
   };
 
+  const encryptBpoField = (columnKey: string, value: any) => {
+    if (columnKey === 'system' && value && typeof value === 'object') {
+      return {
+        ...value,
+        pass: value.pass ? options.encrypt(String(value.pass)) || '' : '',
+      };
+    }
+    if (columnKey === 'banks' && Array.isArray(value)) {
+      return value.map((b: any) =>
+        b && typeof b === 'object'
+          ? { ...b, pass: b.pass ? options.encrypt(String(b.pass)) || '' : '' }
+          : b
+      );
+    }
+    return value;
+  };
+
+  const decryptBpoData = (data: any) => {
+    if (!data || typeof data !== 'object') return data || {};
+    const next: any = { ...data };
+    if (next.system && typeof next.system === 'object') {
+      next.system = {
+        ...next.system,
+        pass: next.system.pass ? options.decrypt(String(next.system.pass)) || '' : '',
+      };
+    }
+    if (Array.isArray(next.banks)) {
+      next.banks = next.banks.map((b: any) =>
+        b && typeof b === 'object'
+          ? { ...b, pass: b.pass ? options.decrypt(String(b.pass)) || '' : '' }
+          : b
+      );
+    }
+    return next;
+  };
+
   const getPeriod = (query: any) => {
     const now = new Date();
     // BPO é sempre por padrão o MÊS ATUAL!
@@ -164,10 +200,11 @@ export function registerBpo(
           company: {
             ...company,
             code: formatCompanyCode(company.code) || null,
+            bpoConfig: decryptBpoData(company.bpoConfig),
           },
           responsible: respBpo,
           status: closing?.status || 'PENDING',
-          columnsData: closing?.columnsData || {},
+          columnsData: decryptBpoData(closing?.columnsData || {}),
           isSuspended: Boolean(company.isSuspended),
           suspendedReason: company.suspendedReason,
         };
@@ -210,13 +247,14 @@ export function registerBpo(
         fail(403, 'Esta empresa está com os serviços suspensos e seu fechamento está bloqueado.');
       }
 
+      const storedValue = encryptBpoField(columnKey, value);
       const currentData = (closing.columnsData as any) || {};
-      const updatedData = { ...currentData, [columnKey]: value };
+      const updatedData = { ...currentData, [columnKey]: storedValue };
 
       // Se for dado cadastral/configuracional, sincroniza com o Company.bpoConfig
       if (['system', 'bankPhone', 'banks', 'implementation', 'implementationNotes', 'costCenter'].includes(columnKey)) {
         const existingCfg = (closing.company.bpoConfig as any) || {};
-        const updatedCfg = { ...existingCfg, [columnKey]: value };
+        const updatedCfg = { ...existingCfg, [columnKey]: storedValue };
         await prisma.company.update({
           where: { id: closing.companyId },
           data: { bpoConfig: updatedCfg },
@@ -250,7 +288,10 @@ export function registerBpo(
 
       res.json({
         success: true,
-        closing: updatedClosing,
+        closing: {
+          ...updatedClosing,
+          columnsData: decryptBpoData(updatedClosing.columnsData),
+        },
       });
     })
   );

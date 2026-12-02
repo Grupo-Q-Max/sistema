@@ -608,12 +608,12 @@ export function registerPowerPack(app: any, prisma: any, pool?: any) {
         };
       });
 
-      leaderboard.sort((a, b) => b.points - a.points);
+      leaderboard.sort((a: any, b: any) => b.points - a.points);
 
       res.json({
         period: startOfMonth.toISOString().slice(0, 7),
         leaderboard,
-        totalTeamPoints: leaderboard.reduce((sum, u) => sum + u.points, 0),
+        totalTeamPoints: leaderboard.reduce((sum: number, u: any) => sum + u.points, 0),
       });
     } catch (error: any) {
       console.error('Erro ao gerar ranking da equipe:', error);
@@ -803,8 +803,9 @@ export function registerPowerPack(app: any, prisma: any, pool?: any) {
 
         // Fator 3: Pendências no Fechamento Fiscal atual
         let pendencyCount = 0;
-        if (closing?.columnsData && typeof closing.columnsData === 'object') {
-          Object.values(closing.columnsData).forEach((val: any) => {
+        const closingData = (closing as any)?.columnsData;
+        if (closingData && typeof closingData === 'object') {
+          Object.values(closingData).forEach((val: any) => {
             if (typeof val === 'string' && (val.includes('PEND') || val.includes('Pendência') || val.includes('MOTIVO:'))) {
               pendencyCount++;
             }
@@ -1127,8 +1128,8 @@ export function registerPowerPack(app: any, prisma: any, pool?: any) {
         const leg = (c.legacyData as any) || {};
         const fin = leg.financialStatus || { status: 'OK' };
         const doc = leg.documentReception?.[periodKey] || {};
-        const fis = fiscalMap.get(c.id);
-        const pay = payrollMap.get(c.id);
+        const fis: any = fiscalMap.get(c.id);
+        const pay: any = payrollMap.get(c.id);
 
         return {
           code: c.code || '',
@@ -1257,7 +1258,7 @@ export function registerPowerPack(app: any, prisma: any, pool?: any) {
 
       responsibles.forEach((r: any) => {
         if (userLoadMap[r.userId]) {
-          const cl = closingMap.get(r.companyId);
+          const cl: any = closingMap.get(r.companyId);
           userLoadMap[r.userId].push({
             ...r.company,
             closingStatus: cl?.status || 'NOT_STARTED',
@@ -1774,7 +1775,8 @@ export function registerPowerPack(app: any, prisma: any, pool?: any) {
 
   app.post('/api/dte-notifications', async (req: any, res: any) => {
     try {
-      requireAuthUser(req);
+      const actor = await requireAuthUser(prisma, req, res);
+      if (!actor) return;
       const { companyId, companyName, agency, subject, processNumber, notificationDate, deadlineDate, notes, priority } = req.body;
       if (!companyName || !subject || !deadlineDate) {
         return res.status(400).json({ error: 'Empresa, assunto e data limite de resposta são obrigatórios.' });
@@ -1816,7 +1818,8 @@ export function registerPowerPack(app: any, prisma: any, pool?: any) {
 
   app.put('/api/dte-notifications/:id', async (req: any, res: any) => {
     try {
-      requireAuthUser(req);
+      const actor = await requireAuthUser(prisma, req, res);
+      if (!actor) return;
       const { id } = req.params;
       const { status, notes, deadlineDate, priority } = req.body;
 
@@ -1851,7 +1854,8 @@ export function registerPowerPack(app: any, prisma: any, pool?: any) {
 
   app.delete('/api/dte-notifications/:id', async (req: any, res: any) => {
     try {
-      requireAuthUser(req);
+      const actor = await requireAuthUser(prisma, req, res);
+      if (!actor) return;
       const { id } = req.params;
 
       const row = await prisma.appConfig.findUnique({ where: { id: 'DTE_NOTIFICATIONS' } }).catch(() => null);
