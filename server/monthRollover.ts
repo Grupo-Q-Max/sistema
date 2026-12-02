@@ -9,8 +9,17 @@ import { queryClosingsByRangeAllSectors } from './cleanClosingsSql';
 
 const SECTORS = ['FISCAL', 'PARCELAMENTO', 'DP', 'CUSHMAN'];
 const owns = (object: Record<string, any>, key: string) => Object.prototype.hasOwnProperty.call(object, key);
+const NON_APPLICABLE_VALUES = new Set(['N/A', 'N/TEM', 'NÃO TEM', 'NAO TEM']);
 export function isNotApplicable(value: any): boolean {
-  return typeof value === 'string' ? value.trim().toUpperCase() === 'N/A' : !!value && typeof value === 'object' && typeof value.status === 'string' && value.status.trim().toUpperCase() === 'N/A';
+  if (typeof value === 'string') {
+    return NON_APPLICABLE_VALUES.has(value.trim().toUpperCase());
+  }
+  return Boolean(
+    value &&
+      typeof value === 'object' &&
+      typeof value.status === 'string' &&
+      NON_APPLICABLE_VALUES.has(value.status.trim().toUpperCase())
+  );
 }
 
 export function isColumnReplicable(column: any, columnKey?: string, value?: any): boolean {

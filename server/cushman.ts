@@ -99,7 +99,8 @@ export function registerCushman(app:any,prisma:any,options:{sync:(period:Date)=>
     const initialData:Record<string,any>={};
     const prevData=(prev?.columnsData&&typeof prev.columnsData==='object')?prev.columnsData:{};
     for(const [k,v] of Object.entries(prevData)){
-     const isNa=typeof v==='string'?v.trim().toUpperCase()==='N/A':Boolean(v&&typeof v==='object'&&typeof (v as any).status==='string'&&(v as any).status.trim().toUpperCase()==='N/A');
+     const norm=typeof v==='string'?v.trim().toUpperCase():(v&&typeof v==='object'&&typeof (v as any).status==='string'?(v as any).status.trim().toUpperCase():'');
+     const isNa=['N/A','N/TEM','NÃO TEM','NAO TEM'].includes(norm);
      if(isNa)initialData[k]=v;
     }
     if(prevData.cush_observacao){
