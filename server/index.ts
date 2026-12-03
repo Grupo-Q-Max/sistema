@@ -245,6 +245,7 @@ app.get('/api/health', async (_req, res) => {
   try {
     await prisma.$queryRaw`SELECT 1`;
     const latencyMs = Date.now() - startTime;
+    const memory = process.memoryUsage();
     res.json({
       status: 'healthy',
       timestamp: new Date().toISOString(),
@@ -255,8 +256,11 @@ app.get('/api/health', async (_req, res) => {
       },
       realtimeClients: sseClients.size,
       memory: {
-        rssMb: Math.round(process.memoryUsage().rss / 1024 / 1024),
-        heapUsedMb: Math.round(process.memoryUsage().heapUsed / 1024 / 1024),
+        rssMb: Math.round(memory.rss / 1024 / 1024),
+        heapUsedMb: Math.round(memory.heapUsed / 1024 / 1024),
+        heapTotalMb: Math.round(memory.heapTotal / 1024 / 1024),
+        externalMb: Math.round(memory.external / 1024 / 1024),
+        arrayBuffersMb: Math.round(memory.arrayBuffers / 1024 / 1024),
       },
       version: '1.0.0',
     });

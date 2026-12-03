@@ -1,5 +1,10 @@
 // Calendário de fechamento: competência anterior, liberada na virada em Brasília, ou competência liberada manualmente.
 export const CLOSING_TIME_ZONE = 'America/Sao_Paulo';
+const closingMonthFormatter = new Intl.DateTimeFormat('en-US', {
+  timeZone: CLOSING_TIME_ZONE,
+  year: 'numeric',
+  month: 'numeric',
+});
 export function normalizePeriod(period: Date): Date {
   return new Date(Date.UTC(period.getUTCFullYear(), period.getUTCMonth(), 1));
 }
@@ -25,7 +30,7 @@ export function getManualLatestPeriod(): Date | null {
 }
 
 export function latestOpenPeriod(now = new Date()): Date {
-  const parts = new Intl.DateTimeFormat('en-US', { timeZone: CLOSING_TIME_ZONE, year: 'numeric', month: 'numeric' }).formatToParts(now);
+  const parts = closingMonthFormatter.formatToParts(now);
   const year = Number(parts.find(part => part.type === 'year')!.value);
   const month = Number(parts.find(part => part.type === 'month')!.value);
   const automatic = new Date(Date.UTC(year, month - 2, 1));

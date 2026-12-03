@@ -1,4 +1,4 @@
-import {latestOpenPeriod} from './competenceCalendar';
+import {CLOSING_TIME_ZONE, latestOpenPeriod} from './competenceCalendar';
 import {canUserEditCompany, canUserViewCompany} from './companyPermissions';
 
 export type InstallmentRules={lateMode:'MONTH_TURN'|'DUE_DATE';lateMonthOffset:number;dueDay:number;dueMonthOffset:number;closingLinkMode?:'DUE_NEXT_MONTH'|'COMPETENCE'|'DUE_SAME_MONTH'};
@@ -48,21 +48,43 @@ export function formatMoney(value:any):string {return Number(value||0).toLocaleS
 export function validDate(value:any):Date|null {if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value))return null;const date=new Date(`${value}T00:00:00Z`);return Number.isFinite(date.getTime())&&date.toISOString().slice(0,10)===value?date:null;}
 export function endOfPlan(start:Date,count:number):Date {const year=start.getUTCFullYear();const month=start.getUTCMonth()+count-1;const last=new Date(Date.UTC(year,month+1,0)).getUTCDate();return new Date(Date.UTC(year,month,Math.min(start.getUTCDate(),last)));}
 export function validateRules(rules:any):string|null {if(!rules||!['MONTH_TURN','DUE_DATE'].includes(rules.lateMode))return 'Escolha a regra de atraso.';if(!Number.isInteger(rules.lateMonthOffset)||rules.lateMonthOffset<1||rules.lateMonthOffset>12)return 'Informe de 1 a 12 meses para a virada de atraso.';if(!Number.isInteger(rules.dueDay)||rules.dueDay<1||rules.dueDay>31)return 'O dia de vencimento deve ser de 1 a 31.';if(!Number.isInteger(rules.dueMonthOffset)||rules.dueMonthOffset<0||rules.dueMonthOffset>12)return 'Informe de 0 a 12 meses para o vencimento.';if(rules.closingLinkMode&&!['DUE_NEXT_MONTH','COMPETENCE','DUE_SAME_MONTH'].includes(rules.closingLinkMode))return 'Escolha o vínculo do parcelamento com o fechamento.';return null;}
-export function dayInBrasilia(now=new Date()):string {const parts=new Intl.DateTimeFormat('en-US',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(now);return ['year','month','day'].map(type=>parts.find(part=>part.type===type)!.value).join('-');}
-export function scheduleItem(plan:any,number:number,rules:InstallmentRules,now=new Date(),payment?:any){
+const brasiliaDayFormatter = new Intl.DateTimeFormat('en-US', {
+  timeZone: CLOSING_TIME_ZONE,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
+export function dayInBrasilia(now = new Date()): string {
+  const parts = brasiliaDayFormatter.formatToParts(now);
+  return ['year', 'month', 'day'].map(type => parts.find(part => part.type === type)!.value).join('-');
+}
+
+function scheduleCalendar(now: Date) {
+  return {today: dayInBrasilia(now), latestOpenAt: latestOpenPeriod(now).getTime()};
+}
+
+export function scheduleItem(plan: any, number: number, rules: InstallmentRules, now = new Date(), payment?: any) {
+  return buildScheduleItem(plan, number, rules, scheduleCalendar(now), payment);
+}
+
+function buildScheduleItem(plan: any, number: number, rules: InstallmentRules, calendar: ReturnType<typeof scheduleCalendar>, payment?: any) {
   const start=new Date(plan.startsAt);const period=new Date(Date.UTC(start.getUTCFullYear(),start.getUTCMonth()+number-1,1));
   const actual={...rules,lateMode:plan.lateMode||rules.lateMode,dueDay:plan.dueDay??rules.dueDay,dueMonthOffset:plan.dueMonthOffset??rules.dueMonthOffset,lateMonthOffset:plan.lateMonthOffset??rules.lateMonthOffset};
   const dueMonth=period.getUTCMonth()+actual.dueMonthOffset;const last=new Date(Date.UTC(period.getUTCFullYear(),dueMonth+1,0)).getUTCDate();const due=new Date(Date.UTC(period.getUTCFullYear(),dueMonth,Math.min(actual.dueDay,last)));
   const lateFrom=new Date(Date.UTC(period.getUTCFullYear(),period.getUTCMonth()+actual.lateMonthOffset,1));
   const cents=moneyCents(String(plan.totalAmount))||plan.installmentCount;const base=Math.floor(cents/plan.installmentCount);const amount=base+(number===plan.installmentCount?cents-base*plan.installmentCount:0);
-  const overdue=actual.lateMode==='DUE_DATE'?dayInBrasilia(now)>due.toISOString().slice(0,10):dayInBrasilia(now)>=lateFrom.toISOString().slice(0,10);
+  const overdue=actual.lateMode==='DUE_DATE'?calendar.today>due.toISOString().slice(0,10):calendar.today>=lateFrom.toISOString().slice(0,10);
   const paid=payment?.status==='PAID'||plan.status==='QUITADO';
   const status=paid?'PAID':payment?.status==='OVERDUE'||overdue?'OVERDUE':'PENDING';
-  return {number,period:period.toISOString(),amount:decimalMoney(amount),dueDate:due.toISOString().slice(0,10),status,paidOn:payment?.paidOn?new Date(payment.paidOn).toISOString().slice(0,10):null,paidAmount:payment?.paidAmount===null||payment?.paidAmount===undefined?null:String(payment.paidAmount),note:payment?.note||'',updatedBy:payment?.updatedBy||null,editable:period.getTime()<=latestOpenPeriod(now).getTime(),settledInPlan:plan.status==='QUITADO'&&!payment?.paidOn};
+  return {number,period:period.toISOString(),amount:decimalMoney(amount),dueDate:due.toISOString().slice(0,10),status,paidOn:payment?.paidOn?new Date(payment.paidOn).toISOString().slice(0,10):null,paidAmount:payment?.paidAmount===null||payment?.paidAmount===undefined?null:String(payment.paidAmount),note:payment?.note||'',updatedBy:payment?.updatedBy||null,editable:period.getTime()<=calendar.latestOpenAt,settledInPlan:plan.status==='QUITADO'&&!payment?.paidOn};
 }
 export function planOverview(plan:any,payments:any[],rules:InstallmentRules,now=new Date()){
   const mapped=new Map<number,any>((payments||[]).map(item=>[item.installmentNumber,item]));
-  const schedule=Array.from({length:plan.installmentCount},(_,index)=>scheduleItem(plan,index+1,rules,now,mapped.get(index+1)));
+  const calendar = scheduleCalendar(now);
+  const schedule = Array.from({length: plan.installmentCount}, (_, index) =>
+    buildScheduleItem(plan, index + 1, rules, calendar, mapped.get(index + 1))
+  );
   const paid=schedule.filter(item=>item.status==='PAID').length;const overdue=schedule.filter(item=>item.status==='OVERDUE').length;
   const effectiveStatus=plan.status==='QUITADO'||paid===plan.installmentCount?'QUITADO':plan.status==='ATRASADO'||overdue?'ATRASADO':'ATIVO';
   return {schedule,paid,overdue,pending:schedule.length-paid-overdue,effectiveStatus};
@@ -123,6 +145,15 @@ export function computeInstallmentsProgress(
   monthStart: Date,
   allowedCompanyIds?: Set<string> | null
 ) {
+  return computeInstallmentsProgressForPeriods(rawPlans, rawSetting, [monthStart], allowedCompanyIds)[0];
+}
+
+export function computeInstallmentsProgressForPeriods(
+  rawPlans: any[],
+  rawSetting: Partial<InstallmentRules> | null | undefined,
+  monthStarts: Date[],
+  allowedCompanyIds?: Set<string> | null
+) {
   const rules: InstallmentRules = {
     ...DEFAULT_INSTALLMENT_RULES,
     ...(rawSetting?.lateMode ? { lateMode: rawSetting.lateMode } : {}),
@@ -132,65 +163,65 @@ export function computeInstallmentsProgress(
     ...(rawSetting?.closingLinkMode ? { closingLinkMode: rawSetting.closingLinkMode } : {}),
   };
 
-  const byCompany = new Map<string, any[]>();
-  let totalFields = 0;
-  let completedFields = 0;
+  const byCompany = new Map<string, {schedule: ReturnType<typeof planOverview>['schedule']}[]>();
+  const now = new Date();
 
-  for (const rawPlan of rawPlans || []) {
-    if (allowedCompanyIds && !allowedCompanyIds.has(rawPlan.companyId)) continue;
-    if (!rawPlan.installmentCount || rawPlan.installmentCount < 1) continue;
-    const overview = planOverview(rawPlan, rawPlan.payments || [], rules);
-    const enriched = { ...rawPlan, ...overview };
+  for (const plan of rawPlans || []) {
+    if (allowedCompanyIds && !allowedCompanyIds.has(plan.companyId)) continue;
+    if (!plan.installmentCount || plan.installmentCount < 1) continue;
 
-    const list = byCompany.get(rawPlan.companyId);
-    if (list) list.push(enriched);
-    else byCompany.set(rawPlan.companyId, [enriched]);
-
-    const matchingItems = filterInstallmentsForClosing(overview.schedule, monthStart, rules);
-    for (const item of matchingItems) {
-      totalFields++;
-      if (item.status === 'PAID') completedFields++;
-    }
+    const {schedule} = planOverview(plan, plan.payments || [], rules, now);
+    const plans = byCompany.get(plan.companyId);
+    if (plans) plans.push({schedule});
+    else byCompany.set(plan.companyId, [{schedule}]);
   }
 
-  let total = 0;
-  let completed = 0;
-  let inProgress = 0;
+  return monthStarts.map(monthStart => {
+    let total = 0;
+    let completed = 0;
+    let inProgress = 0;
+    let totalFields = 0;
+    let completedFields = 0;
 
-  for (const [, companyPlans] of byCompany.entries()) {
-    const sit = companySituation(companyPlans, monthStart, rules);
-    if (sit.status === 'NA' || sit.status === 'NO_INSTALLMENT') continue;
-    total++;
+    for (const companyPlans of byCompany.values()) {
+      const situation = companySituation(companyPlans, monthStart, rules);
+      if (situation.status === 'NA' || situation.status === 'NO_INSTALLMENT') continue;
 
-    const monthItems = companyPlans.flatMap((p: any) =>
-      filterInstallmentsForClosing(p.schedule, monthStart, rules)
-    );
+      let paid = 0;
+      for (const plan of companyPlans) {
+        const items = filterInstallmentsForClosing(plan.schedule, monthStart, rules);
+        totalFields += items.length;
+        paid += items.filter(item => item.status === 'PAID').length;
+      }
+      completedFields += paid;
+      total++;
 
-    if (sit.status === 'PAID') {
-      completed++;
-    } else if (monthItems.some((item: any) => item.status === 'PAID')) {
-      inProgress++;
-    } else if (monthItems.length === 0 && sit.status === 'OVERDUE') {
-      // Empresa sem parcela vencendo neste mês mas com parcela anterior atrasada pendente
-      totalFields++;
+      if (situation.status === 'PAID') {
+        completed++;
+      } else if (paid > 0) {
+        inProgress++;
+      } else if (situation.status === 'OVERDUE' && situation.count === 0) {
+        // Empresa sem parcela neste mês, com atraso de uma competência anterior.
+        totalFields++;
+      }
     }
-  }
 
-  const pending = Math.max(0, total - completed - inProgress);
-  const percent = totalFields > 0
-    ? Math.round((completedFields / totalFields) * 100)
-    : total > 0
-    ? Math.round((completed / total) * 100)
-    : 0;
+    const pending = total - completed - inProgress;
+    const percent = totalFields > 0
+      ? Math.round((completedFields / totalFields) * 100)
+      : total > 0
+      ? Math.round((completed / total) * 100)
+      : 0;
 
-  return {
-    type: 'PARCELAMENTO' as const,
-    total,
-    completed,
-    inProgress,
-    pending,
-    percent,
-    totalFields,
-    completedFields,
-  };
+    return {
+      type: 'PARCELAMENTO' as const,
+      total,
+      completed,
+      inProgress,
+      pending,
+      percent,
+      totalFields,
+      completedFields,
+    };
+  });
 }
