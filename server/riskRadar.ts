@@ -34,6 +34,8 @@ export interface RiskRadarCompany {
   certificateExpiration?: string | null;
 }
 
+import { setBoundedCache, pruneMapByTimestamp } from './cacheUtils';
+
 const riskRadarCache = new Map<string, { ts: number; payload: any }>();
 
 export function invalidateRiskRadarCache() {
@@ -474,7 +476,8 @@ export function registerRiskRadar(app: any, prisma: any) {
         companies: scoredCompanies
       };
 
-      riskRadarCache.set(cacheKey, { ts: nowMs, payload });
+      pruneMapByTimestamp(riskRadarCache, 90_000, nowMs);
+      setBoundedCache(riskRadarCache, cacheKey, { ts: nowMs, payload }, 20);
       res.json(payload);
     } catch (error) {
       console.error('Erro ao calcular Termômetro de Risco:', error);

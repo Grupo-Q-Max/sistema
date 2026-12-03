@@ -13,6 +13,7 @@ import {
 } from './security';
 import { registerAuthRoutes } from './routes/auth';
 import { registerColumnRoutes } from './routes/columns';
+import { setBoundedCache, pruneMapByTimestamp } from './cacheUtils';
 import {registerAnalytics,invalidateAnalyticsCache} from './analytics';
 import {registerRiskRadar,invalidateRiskRadarCache} from './riskRadar';
 import {registerWorkloadAndHistory} from './workloadAndHistory';
@@ -68,9 +69,9 @@ const pool = mariadb.createPool({
   password: decodeURIComponent(url.password),
   database: url.pathname.slice(1),
   dateStrings: true,
-  connectionLimit: 15,
+  connectionLimit: Number(process.env.DB_POOL_LIMIT) || 8,
   connectTimeout: 10000,
-  idleTimeout: 60000,
+  idleTimeout: 30000,
   keepAliveDelay: 30000,
   ssl: useSsl ? { rejectUnauthorized: false } : undefined,
 });
@@ -2189,7 +2190,8 @@ async function computeDashboardPayload(monthStart: Date, userId?: string): Promi
       },
     };
 
-    dashboardCache.set(cacheKey, { timestamp: Date.now(), payload });
+    pruneMapByTimestamp(dashboardCache, 600_000);
+    setBoundedCache(dashboardCache, cacheKey, { timestamp: Date.now(), payload }, 20);
     return payload;
   })().finally(() => {
     dashboardInFlight.delete(cacheKey);
@@ -4091,14 +4093,16 @@ app.get('/api/backups/:filename/download', async (req, res) => {
   }
 });
 
-async function runAutomaticRollover() {
+async function runAutomaticRollover(includeFutureSync = false) {
   try {
     await syncLatestCompetenceFromDb();
     lastCompetenceBgSync = Date.now();
     const result = await rolloverEngine.ensureAutomatic();
     await accountingEngine.ensureAutomatic();
     if (result.createdCount || result.replicatedColsCount) console.log('[Competências automáticas]', result);
-    await syncAllFutureClosingsWithAnteriorReplicables(prisma, pool);
+    if (includeFutureSync || result.createdCount > 0) {
+      await syncAllFutureClosingsWithAnteriorReplicables(prisma, pool);
+    }
   } catch(error) { console.error('Falha na abertura automática; será tentada novamente:', error); }
 }
 
@@ -4159,9 +4163,13 @@ const rawPort = process.env.WEBSITES_PORT || process.env.PORT || process.env.API
 const apiPort = Number(rawPort && Number(rawPort) !== 33306 ? rawPort : 8080);
 app.listen(apiPort, '0.0.0.0', () => {
   void warmServerCaches().then(() => {
-    runAutomaticRollover();
+    void runAutomaticRollover(true);
     initDailyBackupScheduler(prisma);
   });
-  setInterval(() => { void runAutomaticRollover(); }, 10 * 60_000).unref();
+  setInterval(() => { void runAutomaticRollover(false); }, 60 * 60_000).unref();
+  setInterval(() => {
+    pruneMapByTimestamp(dashboardCache, 600_000);
+    if (companiesCache && Date.now() - companiesCache.ts > 300_000) companiesCache = null;
+  }, 5 * 60_000).unref();
   console.log(`API Server running on port ${apiPort}`);
 });

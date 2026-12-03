@@ -27,138 +27,151 @@ function formatBytes(bytes: number): string {
   return `${(bytes / Math.pow(k, i)).toFixed(2)} ${sizes[i]}`;
 }
 
+function writeStreamChunk(stream: zlib.Gzip, chunk: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const ok = stream.write(chunk, 'utf-8', (err) => {
+      if (err) reject(err);
+    });
+    if (ok) {
+      resolve();
+    } else {
+      stream.once('drain', resolve);
+    }
+  });
+}
+
 /**
- * Realiza backup completo de todas as entidades do sistema em formato comprimido .json.gz
+ * Realiza backup completo de todas as entidades via STREAMING (.json.gz)
+ * Lê uma tabela por vez em lotes paginados para manter o uso de RAM baixo (~30-50 MB).
  */
 export async function createDatabaseBackup(prisma: any, triggeredBy = 'SISTEMA'): Promise<BackupMetadata> {
   ensureBackupDirectory();
 
-  const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const createdAt = new Date().toISOString();
+  const timestamp = createdAt.replace(/[:.]/g, '-');
   const filename = `backup-fechamento-${timestamp}.json.gz`;
   const filePath = path.join(BACKUP_DIR, filename);
 
-  const [
-    users,
-    userSectorPermissions,
-    userScreenPermissions,
-    userCompanyAccess,
-    companyResponsibles,
-    companies,
-    departmentColumns,
-    closings,
-    installmentTypes,
-    installmentPlans,
-    installmentPayments,
-    installmentEvents,
-    installmentSettings,
-    systemLogs,
-    automationTasks,
-    appConfigs,
-    dominioStagingChanges,
-    competenceSnapshots,
-  ] = await Promise.all([
-    prisma.user.findMany(),
-    prisma.userSectorPermission.findMany(),
-    prisma.userScreenPermission.findMany(),
-    prisma.userCompanyAccess.findMany(),
-    prisma.companyResponsible.findMany(),
-    prisma.company.findMany(),
-    prisma.departmentColumn.findMany(),
-    prisma.closing.findMany(),
-    prisma.installmentType.findMany(),
-    prisma.installmentPlan.findMany(),
-    prisma.installmentPayment.findMany(),
-    prisma.installmentEvent.findMany(),
-    prisma.installmentSetting.findMany(),
-    prisma.systemLog.findMany({ take: 50000, orderBy: { createdAt: 'desc' } }), // últimos 50k logs
-    prisma.automationTask.findMany(),
-    prisma.appConfig.findMany(),
-    prisma.dominioStagingChange.findMany(),
-    prisma.competenceSnapshot.findMany(),
-  ]);
+  const gzip = zlib.createGzip({ level: 6 });
+  const fileStream = fs.createWriteStream(filePath);
+  const streamDone = new Promise<void>((resolve, reject) => {
+    fileStream.on('finish', resolve);
+    fileStream.on('error', reject);
+    gzip.on('error', reject);
+  });
+  gzip.pipe(fileStream);
 
-  const recordsCount: Record<string, number> = {
-    users: users.length,
-    userSectorPermissions: userSectorPermissions.length,
-    userScreenPermissions: userScreenPermissions.length,
-    userCompanyAccess: userCompanyAccess.length,
-    companyResponsibles: companyResponsibles.length,
-    companies: companies.length,
-    departmentColumns: departmentColumns.length,
-    closings: closings.length,
-    installmentTypes: installmentTypes.length,
-    installmentPlans: installmentPlans.length,
-    installmentPayments: installmentPayments.length,
-    installmentEvents: installmentEvents.length,
-    installmentSettings: installmentSettings.length,
-    systemLogs: systemLogs.length,
-    automationTasks: automationTasks.length,
-    appConfigs: appConfigs.length,
-    dominioStagingChanges: dominioStagingChanges.length,
-    competenceSnapshots: competenceSnapshots.length,
-  };
-
-  const totalRecords = Object.values(recordsCount).reduce((acc, curr) => acc + curr, 0);
-
-  const payload = {
-    version: 'fechamento-pro-v2',
-    createdAt: new Date().toISOString(),
-    triggeredBy,
-    totalRecords,
-    recordsCount,
-    data: {
-      users,
-      userSectorPermissions,
-      userScreenPermissions,
-      userCompanyAccess,
-      companyResponsibles,
-      companies,
-      departmentColumns,
-      closings,
-      installmentTypes,
-      installmentPlans,
-      installmentPayments,
-      installmentEvents,
-      installmentSettings,
-      systemLogs,
-      automationTasks,
-      appConfigs,
-      dominioStagingChanges,
-      competenceSnapshots,
+  const recordsCount: Record<string, number> = {};
+  const tables: Array<{ key: string; fetchBatch: (skip: number, take: number) => Promise<any[]>; maxRows?: number }> = [
+    { key: 'users', fetchBatch: (skip, take) => prisma.user.findMany({ skip, take }) },
+    { key: 'userSectorPermissions', fetchBatch: (skip, take) => prisma.userSectorPermission.findMany({ skip, take }) },
+    { key: 'userScreenPermissions', fetchBatch: (skip, take) => prisma.userScreenPermission.findMany({ skip, take }) },
+    { key: 'userCompanyAccess', fetchBatch: (skip, take) => prisma.userCompanyAccess.findMany({ skip, take }) },
+    { key: 'companyResponsibles', fetchBatch: (skip, take) => prisma.companyResponsible.findMany({ skip, take }) },
+    { key: 'companies', fetchBatch: (skip, take) => prisma.company.findMany({ skip, take }) },
+    { key: 'departmentColumns', fetchBatch: (skip, take) => prisma.departmentColumn.findMany({ skip, take }) },
+    { key: 'closings', fetchBatch: (skip, take) => prisma.closing.findMany({ skip, take }) },
+    { key: 'installmentTypes', fetchBatch: (skip, take) => prisma.installmentType.findMany({ skip, take }) },
+    { key: 'installmentPlans', fetchBatch: (skip, take) => prisma.installmentPlan.findMany({ skip, take }) },
+    { key: 'installmentPayments', fetchBatch: (skip, take) => prisma.installmentPayment.findMany({ skip, take }) },
+    { key: 'installmentEvents', fetchBatch: (skip, take) => prisma.installmentEvent.findMany({ skip, take }) },
+    { key: 'installmentSettings', fetchBatch: (skip, take) => prisma.installmentSetting.findMany({ skip, take }) },
+    {
+      key: 'systemLogs',
+      fetchBatch: (skip, take) => prisma.systemLog.findMany({ skip, take, orderBy: { createdAt: 'desc' } }),
+      maxRows: 25000,
     },
-  };
+    { key: 'automationTasks', fetchBatch: (skip, take) => prisma.automationTask.findMany({ skip, take }) },
+    { key: 'appConfigs', fetchBatch: (skip, take) => prisma.appConfig.findMany({ skip, take }) },
+    { key: 'dominioStagingChanges', fetchBatch: (skip, take) => prisma.dominioStagingChange.findMany({ skip, take }) },
+    { key: 'competenceSnapshots', fetchBatch: (skip, take) => prisma.competenceSnapshot.findMany({ skip, take }) },
+  ];
 
-  const jsonString = JSON.stringify(payload);
-  const compressed = zlib.gzipSync(Buffer.from(jsonString, 'utf-8'));
-  fs.writeFileSync(filePath, compressed);
+  const BATCH_SIZE = 400;
 
-  const stats = fs.statSync(filePath);
-
-  // Registrar auditoria
   try {
-    await prisma.systemLog.create({
-      data: {
-        action: 'DATABASE_BACKUP_CREATED',
-        details: `Backup '${filename}' gerado com sucesso por ${triggeredBy}. Total de registros: ${totalRecords} (${formatBytes(stats.size)}).`,
-        companyName: 'SISTEMA',
-        closingType: 'FISCAL',
-      },
-    });
+    await writeStreamChunk(
+      gzip,
+      `{"version":"fechamento-pro-v2","createdAt":${JSON.stringify(createdAt)},"triggeredBy":${JSON.stringify(triggeredBy)},"data":{`
+    );
+
+    for (let tIdx = 0; tIdx < tables.length; tIdx++) {
+      const table = tables[tIdx];
+      const prefix = tIdx === 0 ? '' : ',';
+      await writeStreamChunk(gzip, `${prefix}${JSON.stringify(table.key)}:[`);
+
+      let skip = 0;
+      let count = 0;
+      let firstRow = true;
+
+      while (true) {
+        const remaining = table.maxRows ? table.maxRows - count : BATCH_SIZE;
+        if (remaining <= 0) break;
+        const take = Math.min(BATCH_SIZE, remaining);
+        const batch = await table.fetchBatch(skip, take);
+        if (!batch.length) break;
+
+        for (const row of batch) {
+          await writeStreamChunk(gzip, `${firstRow ? '' : ','}${JSON.stringify(row)}`);
+          firstRow = false;
+        }
+
+        count += batch.length;
+        skip += batch.length;
+        if (batch.length < take) break;
+      }
+
+      recordsCount[table.key] = count;
+      await writeStreamChunk(gzip, ']');
+    }
+
+    const totalRecords = Object.values(recordsCount).reduce((acc, curr) => acc + curr, 0);
+    await writeStreamChunk(
+      gzip,
+      `},"recordsCount":${JSON.stringify(recordsCount)},"totalRecords":${totalRecords}}`
+    );
+    gzip.end();
+    await streamDone;
+
+    const stats = fs.statSync(filePath);
+
+    try {
+      await prisma.systemLog.create({
+        data: {
+          action: 'DATABASE_BACKUP_CREATED',
+          entity: 'SISTEMA',
+          details: {
+            filename,
+            triggeredBy,
+            totalRecords,
+            sizeFormatted: formatBytes(stats.size),
+          },
+        },
+      });
+    } catch (err) {
+      console.error('Erro ao registrar log do backup:', err);
+    }
+
+    cleanOldBackups(30);
+
+    return {
+      filename,
+      sizeBytes: stats.size,
+      sizeFormatted: formatBytes(stats.size),
+      createdAt,
+      recordsCount,
+      totalRecords,
+    };
   } catch (err) {
-    console.error('Erro ao registrar log do backup:', err);
+    gzip.destroy();
+    fileStream.destroy();
+    try {
+      if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+    } catch {
+      // ignora limpeza de arquivo parcial
+    }
+    throw err;
   }
-
-  // Executar limpeza de backups antigos (> 30 dias)
-  cleanOldBackups(30);
-
-  return {
-    filename,
-    sizeBytes: stats.size,
-    sizeFormatted: formatBytes(stats.size),
-    createdAt: new Date().toISOString(),
-    recordsCount,
-    totalRecords,
-  };
 }
 
 /**
@@ -225,9 +238,9 @@ export function initDailyBackupScheduler(prisma: any): void {
 
   const scheduleNext = () => {
     const now = new Date();
-    const target = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 3, 0, 0, 0); // 03:00:00 hoje
+    const target = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 3, 0, 0, 0);
     if (now >= target) {
-      target.setDate(target.getDate() + 1); // se já passou das 03:00 hoje, agenda para amanhã às 03:00
+      target.setDate(target.getDate() + 1);
     }
 
     const delayMs = target.getTime() - now.getTime();
@@ -242,6 +255,7 @@ export function initDailyBackupScheduler(prisma: any): void {
         scheduleNext();
       }
     }, delayMs);
+    dailyBackupTimer.unref?.();
   };
 
   scheduleNext();

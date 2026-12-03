@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import cors from 'cors';
+import { setBoundedCache, pruneMapByTimestamp } from './cacheUtils';
 import { resolveAuthenticatedUser } from './installments';
 
 // ========================
@@ -94,9 +95,12 @@ const loginAttempts = new Map<string, { count: number; resetAt: number }>();
 
 export function checkLoginRateLimit(ip: string): { allowed: boolean; waitSeconds?: number } {
   const now = Date.now();
+  if (loginAttempts.size > 200) {
+    pruneMapByTimestamp(loginAttempts, 0, now);
+  }
   const entry = loginAttempts.get(ip);
   if (!entry || now > entry.resetAt) {
-    loginAttempts.set(ip, { count: 1, resetAt: now + 15 * 60 * 1000 });
+    setBoundedCache(loginAttempts, ip, { count: 1, resetAt: now + 15 * 60 * 1000 }, 500);
     return { allowed: true };
   }
   if (entry.count >= 5) {

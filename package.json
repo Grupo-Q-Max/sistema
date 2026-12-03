@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "dev:api": "tsx watch server/index.ts",
-    "start": "node dist-server/index.js",
+    "start": "node --max-old-space-size=512 dist-server/index.js",
     "typecheck": "tsc -b --pretty false",
     "build:server": "esbuild server/index.ts --platform=node --format=esm --packages=external --bundle --outfile=dist-server/index.js",
     "build": "tsc -b && vite build && npm run build:server",

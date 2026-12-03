@@ -14,6 +14,8 @@ export function getSessionSecret(): string {
 export function issueSession(userId:string,secret=getSessionSecret(),now=Date.now()):string {const payload=Buffer.from(JSON.stringify({sub:userId,exp:now+SESSION_TTL_MS})).toString('base64url');return payload+'.'+crypto.createHmac('sha256',secret).update(payload).digest('base64url');}
 export function sessionUser(token:string,secret=getSessionSecret(),now=Date.now()):string|null {try{if(!secret||!token)return null;const [payload,signature,...rest]=token.split('.');if(!payload||!signature||rest.length)return null;const expected=crypto.createHmac('sha256',secret).update(payload).digest();const actual=Buffer.from(signature,'base64url');if(actual.length!==expected.length||!crypto.timingSafeEqual(actual,expected))return null;const data=JSON.parse(Buffer.from(payload,'base64url').toString());return typeof data.sub==='string'&&typeof data.exp==='number'&&data.exp>now?data.sub:null;}catch{return null;}}
 
+import { setBoundedCache, pruneMapByTimestamp } from './cacheUtils';
+
 const authUserCache = new Map<string, { ts: number; user: any }>();
 export function invalidateAuthUserCache() {
   authUserCache.clear();
@@ -37,7 +39,8 @@ export async function resolveAuthenticatedUser(prisma: any, req: any): Promise<a
   if (!user || user.active === false) {
     return null;
   }
-  authUserCache.set(userId, { ts: now, user });
+  pruneMapByTimestamp(authUserCache, 60_000, now);
+  setBoundedCache(authUserCache, userId, { ts: now, user }, 100);
   return user;
 }
 export function installmentCompanyScope(user:any):any {

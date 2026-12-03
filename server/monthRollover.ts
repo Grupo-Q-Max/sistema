@@ -288,7 +288,13 @@ export async function syncAllFutureClosingsWithAnteriorReplicables(prisma: any, 
   try {
     const definitions = await prisma.departmentColumn.findMany();
 
+    // Limita a varredura apenas a partir do mês anterior à competência aberta atual
+    // (evita carregar todos os 11k+ fechamentos históricos do banco inteiro na RAM)
+    const openPeriod = latestOpenPeriod();
+    const minPeriod = new Date(Date.UTC(openPeriod.getUTCFullYear(), openPeriod.getUTCMonth() - 1, 1));
+
     const periodsRaw = await prisma.closing.findMany({
+      where: { referencePeriod: { gte: minPeriod } },
       select: { referencePeriod: true },
       distinct: ['referencePeriod'],
       orderBy: { referencePeriod: 'asc' },

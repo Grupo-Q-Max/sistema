@@ -38,6 +38,8 @@ const bump = (map: Map<string, number>, key: string | null | undefined, fallback
   map.set(k, (map.get(k) || 0) + 1);
 };
 
+import { setBoundedCache, pruneMapByTimestamp } from './cacheUtils';
+
 const analyticsCache = new Map<string, { ts: number; payload: any }>();
 export function invalidateAnalyticsCache() {
   analyticsCache.clear();
@@ -276,7 +278,8 @@ export function registerAnalytics(app: any, prisma: any) {
         installments: [...planStatus.entries()].map(([status, v]) => ({status, ...v})),
       };
 
-      analyticsCache.set(cacheKey, { ts: Date.now(), payload });
+      pruneMapByTimestamp(analyticsCache, 120_000);
+      setBoundedCache(analyticsCache, cacheKey, { ts: Date.now(), payload }, 15);
       res.json(payload);
     } catch (error) {
       console.error('Erro ao gerar analytics:', error);
