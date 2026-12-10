@@ -1,4 +1,4 @@
-import { latestOpenPeriod } from '../config/competenceCalendar';
+import { latestOpenPeriod, periodIsOpen } from '../config/competenceCalendar';
 import { useCompetenceCalendar } from './useCompetenceCalendar';
 import { memo, useEffect, useMemo, useRef, useState, useDeferredValue } from 'react';
 import { Building2, CheckCircle2, ChevronLeft, ChevronRight, Eye, EyeOff, RefreshCw, Users, X, ExternalLink, AlertTriangle, Copy, Search, AlertCircle, Check, Calendar, FileText, Clock, Sparkles, History, BarChart3, Zap, PauseCircle } from 'lucide-react';
@@ -155,8 +155,28 @@ export const PayrollInput = memo(function PayrollInput({ column, value, disabled
   </div>;
 });
 
+const DP_PERIOD_STORAGE_KEY = 'fechamento_dp_period';
+const DP_SCROLL_STORAGE_KEY = 'fechamento_dp_scroll_left';
+
 export function PayrollClosings({ currentView, onNavigate, currentUser, onLogout }: Props) {
-  const [period, setPeriod] = useState(() => latestOpenPeriod());
+  const hasSavedPeriod = useRef(false);
+  const [period, setPeriod] = useState<Date>(() => {
+    try {
+      const saved = sessionStorage.getItem(DP_PERIOD_STORAGE_KEY);
+      if (saved) {
+        const parsed = new Date(saved);
+        if (Number.isFinite(parsed.getTime()) && periodIsOpen(parsed)) {
+          hasSavedPeriod.current = true;
+          return parsed;
+        }
+      }
+    } catch {
+      // ignora indisponibilidade de sessionStorage
+    }
+    return latestOpenPeriod();
+  });
+  const periodRef = useRef(period);
+  periodRef.current = period;
   const latestPeriod = useCompetenceCalendar();
   const canGoNext = period.getTime() < latestPeriod.getTime();
   const [rows, setRows] = useState<PayrollRow[]>([]);
@@ -211,10 +231,15 @@ export function PayrollClosings({ currentView, onNavigate, currentUser, onLogout
 
   const canView = hasSectorAccess(currentUser, 'DP');
 
-  async function load() {
-    const sequence = ++fetchSequence.current; setLoading(true); setError('');
+  async function load(silent = false) {
+    const activePeriod = periodRef.current;
+    const sequence = ++fetchSequence.current;
+    if (!silent) {
+      setLoading(true);
+      setError('');
+    }
     try {
-      const res = await fetch(`${API}/api/closings?sector=DP&year=${period.getUTCFullYear()}&month=${period.getUTCMonth() + 1}`);
+      const res = await fetch(`${API}/api/closings?sector=DP&year=${activePeriod.getUTCFullYear()}&month=${activePeriod.getUTCMonth() + 1}`);
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Não foi possível carregar o fechamento DP.');
       if (sequence !== fetchSequence.current) return;
@@ -225,21 +250,55 @@ export function PayrollClosings({ currentView, onNavigate, currentUser, onLogout
       setUsers(data.fiscalUsers || []);
       setReinfDefinition(data.reinfDefinition || defaultPopup('reinf'));
     }
-    catch (err) { if (sequence === fetchSequence.current) { setRows([]); setColumns([]); setError(err instanceof Error ? err.message : 'Erro ao carregar.'); } }
-    finally { if (sequence === fetchSequence.current) setLoading(false); }
+    catch (err) { if (sequence === fetchSequence.current && !silent) { setRows([]); setColumns([]); setError(err instanceof Error ? err.message : 'Erro ao carregar.'); } }
+    finally { if (sequence === fetchSequence.current && !silent) setLoading(false); }
   }
 
   useEffect(() => {
-    if (latestPeriod && Number.isFinite(latestPeriod.getTime())) {
+    try {
+      sessionStorage.setItem(DP_PERIOD_STORAGE_KEY, period.toISOString());
+    } catch {
+      // ignora
+    }
+  }, [period]);
+
+  useEffect(() => {
+    if (!hasSavedPeriod.current && latestPeriod && Number.isFinite(latestPeriod.getTime())) {
       setPeriod(prev => prev.getTime() < latestPeriod.getTime() ? latestPeriod : prev);
     }
   }, [latestPeriod]);
 
   useEffect(() => {
-    if (canView) void load();
+    if (canView) void load(false);
     else setLoading(false);
     return () => { fetchSequence.current++; };
   }, [periodKey, canView]);
+
+  // Restaura e persiste a posição horizontal da barra de rolagem ao trocar de tela e voltar
+  useEffect(() => {
+    const el = tableScroll.current;
+    if (!el || loading) return;
+    try {
+      const savedLeft = Number(sessionStorage.getItem(DP_SCROLL_STORAGE_KEY) || 0);
+      if (Number.isFinite(savedLeft) && savedLeft > 0) {
+        requestAnimationFrame(() => {
+          if (tableScroll.current) tableScroll.current.scrollLeft = savedLeft;
+          if (upperScroll.current) upperScroll.current.scrollLeft = savedLeft;
+        });
+      }
+    } catch {
+      // ignora
+    }
+    const onScroll = () => {
+      try {
+        sessionStorage.setItem(DP_SCROLL_STORAGE_KEY, String(el.scrollLeft));
+      } catch {
+        // ignora
+      }
+    };
+    el.addEventListener('scroll', onScroll, { passive: true });
+    return () => el.removeEventListener('scroll', onScroll);
+  }, [loading, periodKey]);
 
   // Atualização em tempo real via SSE (Server-Sent Events)
   useEffect(() => {
@@ -270,12 +329,12 @@ export function PayrollClosings({ currentView, onNavigate, currentUser, onLogout
           return item;
         }));
       } else if (detail.type === 'COMPANY_UPDATED' || detail.type === 'COMPANY_DELETED' || detail.type === 'COMPANY_RESTORED' || detail.type === 'COLUMNS_CHANGED') {
-        void load();
+        if (canView) void load(true);
       }
     };
     window.addEventListener('app-realtime-update', handleRealtime);
     return () => window.removeEventListener('app-realtime-update', handleRealtime);
-  }, []);
+  }, [periodKey, canView]);
   useEffect(() => { setReinfRow(null); setCompanyDetails(null); setNotesDialog(null); setOpenHeaderFilter(null); setActionModal(null); setColumnFilters({}); }, [periodKey]);
   useEffect(() => {
     const close = (e: KeyboardEvent) => {

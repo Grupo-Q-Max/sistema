@@ -311,10 +311,12 @@ export function Closings({ currentView, onNavigate, currentUser, onLogout }: Clo
   const [notesText, setNotesText] = useState('');
 
   // Busca dados de fechamento
-  const fetchClosings = async () => {
+  const fetchClosings = async (silent = false) => {
     const requestId = ++fetchSequence.current;
-    setLoading(true);
-    setCalendarError('');
+    if (!silent) {
+      setLoading(true);
+      setCalendarError('');
+    }
     try {
       const res = await fetch(`${API}/api/closings?sector=FISCAL&year=${selectedYear}&month=${selectedMonth}`);
       if (res.ok) {
@@ -327,20 +329,22 @@ export function Closings({ currentView, onNavigate, currentUser, onLogout }: Clo
           columnsData: applyFiscalRegimeRules(r.company?.taxRegime, r.columnsData || {}),
         }));
         setRows(normalizedRows);
-        setSelectedClosingIds(new Set());
+        if (!silent) setSelectedClosingIds(new Set());
         if (viewInstallments) void loadInstallmentSummaries(normalizedRows, requestId);
         if (Array.isArray(data.popupColumns)) setPopupColumns(data.popupColumns);
         setFiscalUsers(data.fiscalUsers || []);
       } else {
         const data = await res.json();
         if (requestId !== fetchSequence.current) return;
-        setRows([]); setCalendarError(data.error || 'Não foi possível carregar esta competência.');
+        if (!silent) {
+          setRows([]); setCalendarError(data.error || 'Não foi possível carregar esta competência.');
+        }
       }
     } catch (err) {
-      setCalendarError('Não foi possível conectar à API.');
+      if (!silent) setCalendarError('Não foi possível conectar à API.');
       console.error('Erro ao buscar fechamentos:', err);
     } finally {
-      if (requestId === fetchSequence.current) setLoading(false);
+      if (requestId === fetchSequence.current && !silent) setLoading(false);
     }
   };
 
@@ -390,12 +394,12 @@ export function Closings({ currentView, onNavigate, currentUser, onLogout }: Clo
           })
         );
       } else if (detail.type === 'COMPANY_UPDATED' || detail.type === 'COMPANY_DELETED' || detail.type === 'COMPANY_RESTORED' || detail.type === 'COLUMNS_CHANGED') {
-        fetchClosings();
+        void fetchClosings(true);
       }
     };
     window.addEventListener('app-realtime-update', handleRealtime);
     return () => window.removeEventListener('app-realtime-update', handleRealtime);
-  }, []);
+  }, [selectedYear, selectedMonth]);
 
   useEffect(() => {
     if (!viewInstallments || !rows.length || installmentCompany) return;

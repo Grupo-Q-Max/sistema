@@ -141,10 +141,12 @@ export function CushmanClosings({ currentView, onNavigate, currentUser, onLogout
   const canEdit = cushmanAccess(currentUser, true);
   const isRowEditable = (row: any) => canEdit && row.editable !== false && cushmanCompanyEditable(currentUser, row.company);
 
-  async function load() {
+  async function load(silent = false) {
     const request = ++sequence.current;
-    setLoading(true);
-    setError('');
+    if (!silent) {
+      setLoading(true);
+      setError('');
+    }
     try {
       const response = await fetch(`${API}/api/cushman-closings?year=${period.getUTCFullYear()}&month=${period.getUTCMonth() + 1}&companies=${mode}&userId=${currentUser?.id || ''}`, { headers });
       const data = await response.json();
@@ -156,18 +158,18 @@ export function CushmanClosings({ currentView, onNavigate, currentUser, onLogout
         setConfigured(data.configured === true);
       }
     } catch (cause) {
-      if (request === sequence.current) {
+      if (request === sequence.current && !silent) {
         setRows([]);
         setError(cause instanceof Error ? cause.message : 'Erro ao carregar.');
       }
     } finally {
-      if (request === sequence.current) setLoading(false);
+      if (request === sequence.current && !silent) setLoading(false);
     }
   }
 
   useEffect(() => {
     setRows([]);
-    if (canView) void load();
+    if (canView) void load(false);
     else setLoading(false);
     return () => { sequence.current++; };
   }, [periodKey, mode, canView, currentUser?.sessionToken]);
@@ -178,12 +180,12 @@ export function CushmanClosings({ currentView, onNavigate, currentUser, onLogout
       const detail = e.detail;
       if (!detail) return;
       if (detail.type === 'CUSHMAN_CLOSING_UPDATED' || detail.type === 'COMPANY_UPDATED' || detail.type === 'COMPANY_DELETED' || detail.type === 'COMPANY_RESTORED') {
-        if (canView) void load();
+        if (canView) void load(true);
       }
     };
     window.addEventListener('app-realtime-update', handleRealtime);
     return () => window.removeEventListener('app-realtime-update', handleRealtime);
-  }, [canView]);
+  }, [canView, periodKey, mode]);
 
   useEffect(() => {
     setCompanyId('');
