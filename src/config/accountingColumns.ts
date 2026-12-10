@@ -4,12 +4,14 @@ import { latestOpenPeriod } from './competenceCalendar';
 export const ACCOUNTING_API_VERSION=1;
 export const MONTH_OPTIONS=['Pendente','COBRANÇA DOC.','DOC. REDE','OK - FINALIZADO','SEM MOVIMENTO'];
 export const PRIORITY_OPTIONS=['Nível 3','Nível 2','Nível 1'];
+export const DOCUMENTATION_OPTIONS=['CADASTRADO ONVIO','PENDENTE','PARTICULARIDADE'] as const;
+export type AccountingDocumentationStatus = '' | 'CADASTRADO ONVIO' | 'PENDENTE' | 'PARTICULARIDADE';
 export const NOT_CLIENT='Não é cliente';
 export const ACCOUNTING_COLUMNS=[
   {key:'cont_prioridade',name:'Prioridade',inputType:'SELECT',options:PRIORITY_OPTIONS,countsProgress:false,aliases:['PRIORIDADE','Prioridade Contábil','Prioridade Contabil']},
   {key:'cont_observacao',name:'Observações Contábil',inputType:'TEXTAREA',options:[],countsProgress:false,aliases:['Observações Contábeis','Observações contabil']},
   ...MONTH_NAMES.map((name,index)=>({key:`cont_mes_${String(index+1).padStart(2,'0')}`,name,inputType:'SELECT',options:MONTH_OPTIONS,countsProgress:true,aliases:[]})),
-  {key:'cont_balancete',name:'Balancete',inputType:'TEXT',options:[],countsProgress:false,aliases:[]},
+  {key:'cont_balancete',name:'Documentação',inputType:'TEXT',options:[...DOCUMENTATION_OPTIONS],countsProgress:false,aliases:['Balancete','BALANCETE','DOCUMENTAÇÃO','Documentacao']},
   {key:'cont_distribuicao_dirf',name:'Distribuição DIRF',inputType:'TEXT',options:[],countsProgress:false,aliases:[]},
   {key:'cont_defs',name:'DEFS',inputType:'SELECT',options:['Pendente','Enviado'],countsProgress:true,aliases:[]},
   {key:'cont_dasn',name:'DASN',inputType:'TEXT',options:[],countsProgress:false,aliases:[]},
@@ -39,6 +41,37 @@ export function formatAccountingPriority(level:string,note?:string):string{
 export function priorityRank(val:any):number{
   const {level}=parseAccountingPriority(val);
   return level==='3'?3:level==='2'?2:level==='1'?1:0;
+}
+export function parseAccountingDocumentation(val: any): { status: AccountingDocumentationStatus; note: string } {
+  if (!val) return { status: '', note: '' };
+  if (typeof val === 'object' && val !== null) {
+    const rawStatus = String(val.status || val.value || '').trim().toUpperCase();
+    const note = String(val.note || val.observacao || '').trim();
+    if (rawStatus === 'CADASTRADO ONVIO') return { status: 'CADASTRADO ONVIO', note: '' };
+    if (rawStatus === 'PENDENTE') return { status: 'PENDENTE', note: '' };
+    if (rawStatus === 'PARTICULARIDADE') return { status: 'PARTICULARIDADE', note };
+    return note ? { status: 'PARTICULARIDADE', note } : { status: '', note: '' };
+  }
+  const str = String(val).trim();
+  if (!str) return { status: '', note: '' };
+  const upper = str.toUpperCase();
+  if (upper === 'CADASTRADO ONVIO') return { status: 'CADASTRADO ONVIO', note: '' };
+  if (upper === 'PENDENTE') return { status: 'PENDENTE', note: '' };
+  const partMatch = str.match(/^PARTICULARIDADE(?:\s*[-–—:]\s*([\s\S]*))?$/i);
+  if (partMatch) {
+    return { status: 'PARTICULARIDADE', note: (partMatch[1] || '').trim() };
+  }
+  return { status: 'PARTICULARIDADE', note: str };
+}
+export function formatAccountingDocumentation(status: AccountingDocumentationStatus | string, note?: string): string {
+  const cleanStatus = String(status || '').trim().toUpperCase();
+  if (cleanStatus === 'CADASTRADO ONVIO') return 'CADASTRADO ONVIO';
+  if (cleanStatus === 'PENDENTE') return 'PENDENTE';
+  if (cleanStatus === 'PARTICULARIDADE') {
+    const trimmed = String(note || '').trim();
+    return trimmed ? `PARTICULARIDADE - ${trimmed}` : 'PARTICULARIDADE';
+  }
+  return '';
 }
 export const LEGACY_ACCOUNTING_COLUMNS=['Importação Extratos Bancários','Conciliação Bancária & Caixa','Integração Fiscal x Contábil','Integração Folha x Contábil','Fechamento Balancete','ECD / ECF','Envio Relatórios Contábeis','Aviso Importante / Pendências'];
 export function resolveAccountingKey(column:any):string|null {

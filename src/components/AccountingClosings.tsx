@@ -12,9 +12,10 @@ import {ClosingSectorTabs,hasSectorAccess} from './ClosingSectorTabs';
 import {PayrollInput} from './PayrollClosings';
 import {AccountingMonthInput,parseMonthValue} from './AccountingMonthInput';
 import {AccountingPriorityInput} from './AccountingPriorityInput';
+import {AccountingDocumentationInput} from './AccountingDocumentationInput';
 import {useCompetenceCalendar} from './useCompetenceCalendar';
 import {TableSkeleton,ButtonSpinner} from './LoadingSkeleton';
-import {ACCOUNTING_API_VERSION,accountingYear,accountingMonth,NOT_CLIENT,parseAccountingPriority,priorityRank} from '../config/accountingColumns';
+import {ACCOUNTING_API_VERSION,accountingYear,accountingMonth,NOT_CLIENT,parseAccountingPriority,priorityRank,parseAccountingDocumentation} from '../config/accountingColumns';
 import {resolveColumnKey} from '../config/payrollColumns';
 import {visibilitySummary, MONTH_NAMES} from '../config/columnVisibility';
 import {exportToCsv} from '../utils/exportCsv';
@@ -258,6 +259,16 @@ export function AccountingClosings({currentView,onNavigate,currentUser,onLogout}
     for (const [colKey, filterVal] of Object.entries(columnFilters)) {
       if (!filterVal || filterVal === 'ALL') continue;
       const cellVal = row.columnsData?.[colKey];
+      if (colKey === 'cont_balancete') {
+        const docStatus = parseAccountingDocumentation(cellVal).status;
+        if (filterVal === 'EMPTY') {
+          if (docStatus !== '') { matchColumnFilters = false; break; }
+        } else if (docStatus !== filterVal) {
+          matchColumnFilters = false;
+          break;
+        }
+        continue;
+      }
       if (!matchColumnFilterValue(cellVal, filterVal)) {
         matchColumnFilters = false;
         break;
@@ -871,18 +882,27 @@ export function AccountingClosings({currentView,onNavigate,currentUser,onLogout}
           }
 
           const activeColFilter = columnFilters[colKey] || 'ALL';
-          const colOptions = computeColumnFilterOptions(scopedRows, r => r.columnsData?.[colKey]);
+          const isDocCol = colKey === 'cont_balancete';
+          const colLabel = isDocCol ? 'Documentação' : column.name;
+          const colOptions = isDocCol
+            ? [
+                { value: 'CADASTRADO ONVIO', label: 'CADASTRADO ONVIO', count: scopedRows.filter(r => parseAccountingDocumentation(r.columnsData?.cont_balancete).status === 'CADASTRADO ONVIO').length },
+                { value: 'PENDENTE', label: 'PENDENTE', count: scopedRows.filter(r => parseAccountingDocumentation(r.columnsData?.cont_balancete).status === 'PENDENTE').length },
+                { value: 'PARTICULARIDADE', label: 'PARTICULARIDADE', count: scopedRows.filter(r => parseAccountingDocumentation(r.columnsData?.cont_balancete).status === 'PARTICULARIDADE').length },
+                { value: 'EMPTY', label: 'Em branco', count: scopedRows.filter(r => parseAccountingDocumentation(r.columnsData?.cont_balancete).status === '').length },
+              ]
+            : computeColumnFilterOptions(scopedRows, r => r.columnsData?.[colKey]);
 
           return (
-            <th key={column.id} title={locked ? 'Libera na virada do mês seguinte' : visibilitySummary(column)}>
+            <th key={column.id} style={isDocCol ? { minWidth: '210px' } : undefined} title={locked ? 'Libera na virada do mês seguinte' : visibilitySummary(column)}>
               <div className="th-header-cell">
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                  {column.name}
+                  {colLabel}
                   {locked && <LockKeyhole size={12} />}
                 </span>
                 <ColumnHeaderFilter
                   columnKey={`col-${colKey}`}
-                  label={column.name}
+                  label={colLabel}
                   activeFilter={activeColFilter}
                   onFilterChange={val => setColumnFilters(prev => ({ ...prev, [colKey]: val }))}
                   openHeaderFilter={openHeaderFilter}
@@ -929,7 +949,7 @@ export function AccountingClosings({currentView,onNavigate,currentUser,onLogout}
         <td><span className={`status-badge ${left(company)?'pending':'completed'}`}>{left(company)?`Saiu em ${new Date(company.exitDate).toLocaleDateString('pt-BR',{timeZone:'UTC'})}`:'Ativa'}</span></td>
         <td><span className={`tax-regime-pill ${company.taxRegime==='SIMPLES_NACIONAL'||company.taxRegime==='SIMPLES_NACIONAL_HIBRIDO'?'simples':company.taxRegime?.includes('PRESUMIDO')?'presumido':company.taxRegime?.includes('REAL')?'real':company.taxRegime==='MEI'?'mei':''}`}>{formatRegimeLabel(company.taxRegime||'')}</span></td>
         {visibleColumns.map(column=>{if(column.isMonthsGroup){const values=column.months.map((monthColumn:any)=>row.columnsData[resolveColumnKey(monthColumn)||monthColumn.id]).filter((value:any)=>value!==NOT_CLIENT);const done=values.filter((value:any)=>['OK - FINALIZADO','SEM MOVIMENTO'].includes(parseMonthValue(value).status)).length;return <td key={column.id}><button type="button" className="accounting-months-button" onClick={()=>setMonthsClosingId(row.closingId)} aria-label={`Ver meses de ${company.name}`}><strong>Meses · {year}</strong><small>{values.length?`${done} / ${values.length} meses concluídos · abrir`:'Não é cliente no período · abrir'}</small></button></td>;}const key=resolveColumnKey(column)||column.id;const value=row.columnsData[key];const month=accountingMonth(column);const blocked=!!month&&Date.UTC(year,month-1,1)>latestPeriod.getTime();return <td key={column.id} className={month?`accounting-month ${monthClass(value)}`:''} title={blocked?'Esta competência abre no mês seguinte':value===NOT_CLIENT?'Definido pelas datas de obrigação e saída':undefined}>
-          {month&&value===NOT_CLIENT?<span className="obligation-btn na accounting-not-client">{NOT_CLIENT}</span>:month?<AccountingMonthInput value={value} disabled={!isRowEditable(row)||column.isEditable===false||blocked} onSave={next=>save(row,column,next)} ariaLabel={`${column.name} de ${company.name}`}/>:key==='cont_prioridade'?<AccountingPriorityInput value={value} disabled={!isRowEditable(row)||column.isEditable===false} onSave={next=>save(row,column,next)} ariaLabel={`Prioridade de ${company.name}`}/>:key==='cont_observacao'?<button className="copy-badge-btn" style={{background:value?'rgba(99,102,241,.15)':undefined}} title={value||'Observações Contábil'} onClick={()=>{setNotes({row,column});setNoteDraft(value||'');setNoteError('');}}>{value?String(value).slice(0,16)+(String(value).length>16?'...':''):'+ Obs'}</button>:<PayrollInput column={column} value={value} disabled={!isRowEditable(row)||column.isEditable===false||blocked} onSave={next=>save(row,column,next)}/>}
+          {month&&value===NOT_CLIENT?<span className="obligation-btn na accounting-not-client">{NOT_CLIENT}</span>:month?<AccountingMonthInput value={value} disabled={!isRowEditable(row)||column.isEditable===false||blocked} onSave={next=>save(row,column,next)} ariaLabel={`${column.name} de ${company.name}`}/>:key==='cont_prioridade'?<AccountingPriorityInput value={value} disabled={!isRowEditable(row)||column.isEditable===false} onSave={next=>save(row,column,next)} ariaLabel={`Prioridade de ${company.name}`}/>:key==='cont_balancete'?<AccountingDocumentationInput value={value} disabled={!isRowEditable(row)||column.isEditable===false} onSave={next=>save(row,column,next)} ariaLabel={`Documentação de ${company.name}`}/>:key==='cont_observacao'?<button className="copy-badge-btn" style={{background:value?'rgba(99,102,241,.15)':undefined}} title={value||'Observações Contábil'} onClick={()=>{setNotes({row,column});setNoteDraft(value||'');setNoteError('');}}>{value?String(value).slice(0,16)+(String(value).length>16?'...':''):'+ Obs'}</button>:<PayrollInput column={column} value={value} disabled={!isRowEditable(row)||column.isEditable===false||blocked} onSave={next=>save(row,column,next)}/>}
         </td>;})}
       </tr>;})}</tbody></table></div></>}</div>
     </>}
