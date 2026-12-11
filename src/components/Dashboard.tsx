@@ -74,6 +74,7 @@ import { MonthlyComplianceDossierModal } from './MonthlyComplianceDossierModal';
 import { DteInboxModal } from './DteInboxModal';
 import { SpedPreValidatorModal } from './SpedPreValidatorModal';
 import { RiskRadarWidget } from './RiskRadarWidget';
+import { ExpirationAlertsWidget } from './ExpirationAlertsWidget';
 import type { CurrentUser } from '../types/auth';
 import { API } from '../api';
 
@@ -1149,6 +1150,12 @@ export function Dashboard({ currentView, onNavigate, currentUser, onLogout }: Da
                 currentUserId={currentUser?.id}
                 onNavigateToCompany={() => onNavigate('companies')}
                 onNavigateToSector={(sector) => onNavigate(sector.toLowerCase())}
+              />
+
+              {/* 3.5 ALERTAS DE VENCIMENTO DE CERTIFICADOS E PROCURAÇÕES */}
+              <ExpirationAlertsWidget
+                currentUser={currentUser}
+                onNavigate={onNavigate}
               />
 
               {/* 4. CARTEIRA POR REGIME TRIBUTÁRIO */}
