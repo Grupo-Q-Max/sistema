@@ -13,6 +13,7 @@ import {
   Search,
 } from 'lucide-react';
 import { API, authHeaders } from '../api';
+import { showToast } from '../utils/toast';
 import './DteInboxModal.css';
 
 interface DteNotification {
@@ -79,7 +80,7 @@ export const DteInboxModal: React.FC<DteInboxModalProps> = ({ isOpen, onClose })
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!companyName.trim() || !subject.trim() || !deadlineDate) {
-      alert('Preencha os campos obrigatórios da notificação.');
+      showToast('Preencha os campos obrigatórios da notificação.', 'warning');
       return;
     }
 
@@ -109,11 +110,11 @@ export const DteInboxModal: React.FC<DteInboxModalProps> = ({ isOpen, onClose })
         await fetchNotifications();
       } else {
         const data = await res.json();
-        alert(data.error || 'Erro ao registrar notificação.');
+        showToast(data.error || 'Erro ao registrar notificação.', 'error');
       }
     } catch (err) {
       console.error(err);
-      alert('Falha de conexão ao salvar notificação.');
+      showToast('Falha de conexão ao salvar notificação.', 'error');
     } finally {
       setSubmitting(false);
     }

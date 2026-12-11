@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { CheckCircle2, Clock, ShieldCheck, AlertCircle, FileText, Upload, FolderUp, Check, FileCheck } from 'lucide-react';
 import { API } from '../api';
+import { showToast } from '../utils/toast';
 import './ClientPortalView.css';
 
 interface ClientPortalViewProps {
@@ -64,7 +65,7 @@ export function ClientPortalView({ token }: ClientPortalViewProps) {
       setSelectedFile(null);
       fetchUploads();
     } catch (e: any) {
-      alert(e.message || 'Erro ao enviar arquivo');
+      showToast(e.message || 'Erro ao enviar arquivo', 'error');
     } finally {
       setUploading(false);
     }

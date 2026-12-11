@@ -51,7 +51,7 @@ import type { CurrentUser } from '../types/auth';
 import './Dashboard.css';
 import './Companies.css';
 import { compareCodes, formatCompanyCode } from '../utils/codeSort';
-import { canUserEditCompany, canUserViewCompany, isUserResponsibleForCompany } from '../config/companyPermissions';
+import { canUserEditCompany, canUserViewCompany, companyBelongsToSector, isUserResponsibleForCompany, type SectorKey } from '../config/companyPermissions';
 import { installmentHeaders } from '../config/installments';
 import { formatFlexibleDateBr } from '../config/dateUtils';
 import { DEFAULT_COMPANY_CATALOG, normalizeCompanyCatalog, mergeOptionsWithCurrent, type CompanyCatalogConfig } from '../config/systemCatalogs';
@@ -206,7 +206,14 @@ export function Companies({ currentView, onNavigate, currentUser, onLogout }: Co
   const [filterRegime, setFilterRegime] = useState('ALL');
   const [filterType, setFilterType] = useState('ALL');
   const [filterCert, setFilterCert] = useState('ALL');
+  const [filterGroup, setFilterGroup] = useState('ALL');
+  const [filterCity, setFilterCity] = useState('ALL');
+  const [filterSector, setFilterSector] = useState<'ALL' | SectorKey>('ALL');
+  const [filterResponsible, setFilterResponsible] = useState('ALL');
+  const [filterDelivery, setFilterDelivery] = useState('ALL');
   const [filterSituation, setFilterSituation] = useState<'ACTIVE' | 'BPO' | 'BPO_FISCAL' | 'SUSPENDED' | 'INACTIVE' | 'EXTERNAL' | 'ALL'>('ACTIVE');
+  const [sortField, setSortField] = useState<'code' | 'name' | 'group' | 'regime' | 'type' | 'cert' | 'city'>('code');
+  const [sortAsc, setSortAsc] = useState(true);
 
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -834,17 +841,88 @@ export function Companies({ currentView, onNavigate, currentUser, onLogout }: Co
     setTimeout(() => setCopiedId(null), 2000);
   };
 
+  const filterOptions = useMemo(() => {
+    const groups = new Set<string>();
+    const cities = new Set<string>();
+    const deliveries = new Set<string>();
+    const respMap = new Map<string, string>();
+
+    for (const c of companies) {
+      if (c.groupName?.trim()) groups.add(c.groupName.trim());
+      if (c.city?.trim()) cities.add(c.city.trim());
+      if (c.deliveryMethod?.trim()) deliveries.add(c.deliveryMethod.trim());
+      if (Array.isArray(c.responsibles)) {
+        for (const r of c.responsibles) {
+          const uid = r.userId || r.user?.id;
+          const label = r.user?.name || r.user?.email;
+          if (uid && label) respMap.set(uid, label);
+        }
+      }
+    }
+    for (const u of users) {
+      if (u.id && !respMap.has(u.id)) {
+        respMap.set(u.id, u.name || u.email);
+      }
+    }
+
+    return {
+      groups: Array.from(groups).sort((a, b) => a.localeCompare(b, 'pt-BR')),
+      cities: Array.from(cities).sort((a, b) => a.localeCompare(b, 'pt-BR')),
+      deliveries: Array.from(deliveries).sort((a, b) => a.localeCompare(b, 'pt-BR')),
+      responsibles: Array.from(respMap.entries())
+        .map(([id, name]) => ({ id, name }))
+        .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR')),
+    };
+  }, [companies, users]);
+
+  const hasActiveFilters =
+    Boolean(searchTerm.trim()) ||
+    onlyMyCompanies ||
+    filterSituation !== 'ACTIVE' ||
+    filterRegime !== 'ALL' ||
+    filterType !== 'ALL' ||
+    filterCert !== 'ALL' ||
+    filterGroup !== 'ALL' ||
+    filterCity !== 'ALL' ||
+    filterSector !== 'ALL' ||
+    filterResponsible !== 'ALL' ||
+    filterDelivery !== 'ALL';
+
+  const clearAllFilters = () => {
+    setSearchTerm('');
+    setOnlyMyCompanies(false);
+    setFilterSituation('ACTIVE');
+    setFilterRegime('ALL');
+    setFilterType('ALL');
+    setFilterCert('ALL');
+    setFilterGroup('ALL');
+    setFilterCity('ALL');
+    setFilterSector('ALL');
+    setFilterResponsible('ALL');
+    setFilterDelivery('ALL');
+  };
+
+  const toggleSort = (field: 'code' | 'name' | 'group' | 'regime' | 'type' | 'cert' | 'city') => {
+    if (sortField === field) {
+      setSortAsc((prev) => !prev);
+    } else {
+      setSortField(field);
+      setSortAsc(true);
+    }
+  };
+
   const filteredCompanies = useMemo(() => {
     return companies.filter((c) => {
       if (onlyMyCompanies && !isUserResponsibleForCompany(currentUser, c, null)) return false;
       if (!isPrivileged && !canUserViewCompany(currentUser, c, null)) return false;
       const search = searchTerm.toLowerCase().trim();
+      const searchDigits = search.replace(/\D/g, '');
       const matchSearch =
         !search ||
         (c.name && c.name.toLowerCase().includes(search)) ||
         (c.tradeName && c.tradeName.toLowerCase().includes(search)) ||
-        (c.cnpj && c.cnpj.includes(search)) ||
-        (c.code && c.code.toLowerCase().includes(search)) ||
+        (c.cnpj && (c.cnpj.includes(search) || (searchDigits.length >= 3 && c.cnpj.replace(/\D/g, '').includes(searchDigits)))) ||
+        (c.code && (c.code.toLowerCase().includes(search) || formatCompanyCode(c.code).toLowerCase().includes(search))) ||
         (c.groupName && c.groupName.toLowerCase().includes(search)) ||
         (c.city && c.city.toLowerCase().includes(search));
 
@@ -872,9 +950,92 @@ export function Companies({ currentView, onNavigate, currentUser, onLogout }: Co
         (filterCert === 'SIM' && c.hasClientCertificate) ||
         (filterCert === 'NAO' && !c.hasClientCertificate);
 
-      return matchSearch && matchSituation && matchRegime && matchType && matchCert;
-    }).sort((a, b) => compareCodes(a.code, b.code, true));
-  }, [companies, searchTerm, filterRegime, filterType, filterCert, filterSituation, onlyMyCompanies, currentUser, isPrivileged]);
+      const companyGroup = (c.groupName || '').trim();
+      const matchGroup =
+        filterGroup === 'ALL' ||
+        (filterGroup === 'NONE' ? !companyGroup : companyGroup === filterGroup);
+
+      const companyCity = (c.city || '').trim();
+      const matchCity =
+        filterCity === 'ALL' ||
+        (filterCity === 'NONE' ? !companyCity : companyCity === filterCity);
+
+      const matchSector =
+        filterSector === 'ALL' || companyBelongsToSector(c, filterSector);
+
+      const companyResps = Array.isArray(c.responsibles) ? c.responsibles : [];
+      const matchResponsible =
+        filterResponsible === 'ALL' ||
+        (filterResponsible === 'NONE'
+          ? companyResps.length === 0
+          : companyResps.some((r) => (r.userId || r.user?.id) === filterResponsible));
+
+      const companyDelivery = (c.deliveryMethod || '').trim();
+      const matchDelivery =
+        filterDelivery === 'ALL' ||
+        (filterDelivery === 'NONE' ? !companyDelivery : companyDelivery === filterDelivery);
+
+      return (
+        matchSearch &&
+        matchSituation &&
+        matchRegime &&
+        matchType &&
+        matchCert &&
+        matchGroup &&
+        matchCity &&
+        matchSector &&
+        matchResponsible &&
+        matchDelivery
+      );
+    }).sort((a, b) => {
+      let cmp = 0;
+      switch (sortField) {
+        case 'name':
+          cmp = (a.name || '').localeCompare(b.name || '', 'pt-BR', { sensitivity: 'base' });
+          break;
+        case 'group':
+          cmp = (a.groupName || '').localeCompare(b.groupName || '', 'pt-BR', { sensitivity: 'base' });
+          break;
+        case 'regime':
+          cmp = (a.taxRegime || '').localeCompare(b.taxRegime || '', 'pt-BR', { sensitivity: 'base' });
+          break;
+        case 'type':
+          cmp = (a.companyType || '').localeCompare(b.companyType || '', 'pt-BR', { sensitivity: 'base' });
+          break;
+        case 'cert':
+          cmp = Number(Boolean(b.hasClientCertificate)) - Number(Boolean(a.hasClientCertificate));
+          break;
+        case 'city':
+          cmp = (a.city || '').localeCompare(b.city || '', 'pt-BR', { sensitivity: 'base' });
+          break;
+        case 'code':
+        default:
+          cmp = compareCodes(a.code, b.code, true);
+          break;
+      }
+      if (cmp === 0 && sortField !== 'code') {
+        cmp = compareCodes(a.code, b.code, true);
+      }
+      return sortAsc ? cmp : -cmp;
+    });
+  }, [
+    companies,
+    searchTerm,
+    filterRegime,
+    filterType,
+    filterCert,
+    filterGroup,
+    filterCity,
+    filterSector,
+    filterResponsible,
+    filterDelivery,
+    filterSituation,
+    onlyMyCompanies,
+    currentUser,
+    isPrivileged,
+    sortField,
+    sortAsc,
+  ]);
 
   const stats = useMemo(() => {
     const total = companies.length;
@@ -1136,7 +1297,11 @@ export function Companies({ currentView, onNavigate, currentUser, onLogout }: Co
           <div className="companies-page-container">
             {/* Top Stat Cards */}
             <div className="companies-stats-grid">
-              <div className="companies-stat-card">
+              <div
+                className={`companies-stat-card is-clickable${filterSituation === 'ALL' ? ' is-active' : ''}`}
+                onClick={() => setFilterSituation('ALL')}
+                title="Clique para exibir todas as empresas cadastradas"
+              >
                 <div className="companies-stat-icon" style={{ background: 'rgba(217, 15, 129, 0.15)', color: '#f472b6' }}>
                   <Building2 size={22} />
                 </div>
@@ -1146,7 +1311,11 @@ export function Companies({ currentView, onNavigate, currentUser, onLogout }: Co
                 </div>
               </div>
 
-              <div className="companies-stat-card">
+              <div
+                className={`companies-stat-card is-clickable${filterSituation === 'ACTIVE' ? ' is-active' : ''}`}
+                onClick={() => setFilterSituation('ACTIVE')}
+                title="Clique para filtrar apenas empresas ativas"
+              >
                 <div className="companies-stat-icon" style={{ background: 'rgba(16, 185, 129, 0.15)', color: '#34d399' }}>
                   <CheckCircle2 size={22} />
                 </div>
@@ -1156,7 +1325,11 @@ export function Companies({ currentView, onNavigate, currentUser, onLogout }: Co
                 </div>
               </div>
 
-              <div className="companies-stat-card">
+              <div
+                className={`companies-stat-card is-clickable${filterCert === 'SIM' ? ' is-active' : ''}`}
+                onClick={() => setFilterCert(filterCert === 'SIM' ? 'ALL' : 'SIM')}
+                title="Clique para filtrar empresas com Certificado Digital"
+              >
                 <div className="companies-stat-icon" style={{ background: 'rgba(59, 130, 246, 0.15)', color: '#60a5fa' }}>
                   <KeyRound size={22} />
                 </div>
@@ -1166,7 +1339,11 @@ export function Companies({ currentView, onNavigate, currentUser, onLogout }: Co
                 </div>
               </div>
 
-              <div className="companies-stat-card">
+              <div
+                className={`companies-stat-card is-clickable${filterRegime === 'SIMPLES_NACIONAL' ? ' is-active' : ''}`}
+                onClick={() => setFilterRegime(filterRegime === 'SIMPLES_NACIONAL' ? 'ALL' : 'SIMPLES_NACIONAL')}
+                title="Clique para filtrar empresas do Simples Nacional"
+              >
                 <div className="companies-stat-icon" style={{ background: 'rgba(168, 85, 247, 0.15)', color: '#c084fc' }}>
                   <Layers size={22} />
                 </div>
@@ -1177,9 +1354,8 @@ export function Companies({ currentView, onNavigate, currentUser, onLogout }: Co
               </div>
 
               <div
-                className="companies-stat-card"
-                onClick={() => setFilterSituation(filterSituation === 'BPO' ? 'ALL' : 'BPO')}
-                style={{ cursor: 'pointer' }}
+                className={`companies-stat-card is-clickable${filterSituation === 'BPO' ? ' is-active' : ''}`}
+                onClick={() => setFilterSituation(filterSituation === 'BPO' ? 'ACTIVE' : 'BPO')}
                 title="Clique para filtrar apenas empresas com BPO Financeiro"
               >
                 <div className="companies-stat-icon" style={{ background: 'rgba(6, 182, 212, 0.15)', color: '#06b6d4' }}>
@@ -1192,9 +1368,8 @@ export function Companies({ currentView, onNavigate, currentUser, onLogout }: Co
               </div>
 
               <div
-                className="companies-stat-card"
-                onClick={() => setFilterSituation(filterSituation === 'BPO_FISCAL' ? 'ALL' : 'BPO_FISCAL')}
-                style={{ cursor: 'pointer' }}
+                className={`companies-stat-card is-clickable${filterSituation === 'BPO_FISCAL' ? ' is-active' : ''}`}
+                onClick={() => setFilterSituation(filterSituation === 'BPO_FISCAL' ? 'ACTIVE' : 'BPO_FISCAL')}
                 title="Clique para filtrar apenas empresas com BPO Fiscal"
               >
                 <div className="companies-stat-icon" style={{ background: 'rgba(16, 185, 129, 0.15)', color: '#10b981' }}>
@@ -1284,6 +1459,96 @@ export function Companies({ currentView, onNavigate, currentUser, onLogout }: Co
                   <option value="NAO">Sem Certificado (NÃO)</option>
                 </select>
               </div>
+
+              <div className="companies-filters-secondary-row">
+                <div className="companies-filters-group">
+                  <select
+                    className={`companies-filter-select${filterGroup !== 'ALL' ? ' is-filtered' : ''}`}
+                    value={filterGroup}
+                    onChange={(e) => setFilterGroup(e.target.value)}
+                  >
+                    <option value="ALL">Todos os Grupos</option>
+                    <option value="NONE">Sem Grupo</option>
+                    {filterOptions.groups.map((g) => (
+                      <option key={g} value={g}>
+                        Grupo: {g}
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    className={`companies-filter-select${filterCity !== 'ALL' ? ' is-filtered' : ''}`}
+                    value={filterCity}
+                    onChange={(e) => setFilterCity(e.target.value)}
+                  >
+                    <option value="ALL">Todos os Municípios</option>
+                    <option value="NONE">Sem Município</option>
+                    {filterOptions.cities.map((c) => (
+                      <option key={c} value={c}>
+                        Município: {c}
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    className={`companies-filter-select${filterSector !== 'ALL' ? ' is-filtered' : ''}`}
+                    value={filterSector}
+                    onChange={(e) => setFilterSector(e.target.value as any)}
+                  >
+                    <option value="ALL">Todos os Setores</option>
+                    {SECTOR_OPTIONS.map((sec) => (
+                      <option key={sec.key} value={sec.key}>
+                        Setor: {sec.label}
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    className={`companies-filter-select${filterResponsible !== 'ALL' ? ' is-filtered' : ''}`}
+                    value={filterResponsible}
+                    onChange={(e) => setFilterResponsible(e.target.value)}
+                  >
+                    <option value="ALL">Todos os Responsáveis</option>
+                    <option value="NONE">Sem Responsável</option>
+                    {filterOptions.responsibles.map((resp) => (
+                      <option key={resp.id} value={resp.id}>
+                        Resp.: {resp.name}
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    className={`companies-filter-select${filterDelivery !== 'ALL' ? ' is-filtered' : ''}`}
+                    value={filterDelivery}
+                    onChange={(e) => setFilterDelivery(e.target.value)}
+                  >
+                    <option value="ALL">Todas as Formas de Envio</option>
+                    <option value="NONE">Sem Forma de Envio</option>
+                    {filterOptions.deliveries.map((d) => (
+                      <option key={d} value={d}>
+                        Envio: {d}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="companies-filter-summary">
+                  <span className="companies-filter-count">
+                    Exibindo <strong>{filteredCompanies.length}</strong> de {companies.length}
+                  </span>
+                  {hasActiveFilters && (
+                    <button
+                      type="button"
+                      className="companies-clear-filters-btn"
+                      onClick={clearAllFilters}
+                      title="Limpar todos os filtros aplicados"
+                    >
+                      <RotateCcw size={13} />
+                      Limpar filtros
+                    </button>
+                  )}
+                </div>
+              </div>
             </div>
 
             {/* Tabela de Empresas */}
@@ -1318,13 +1583,70 @@ export function Companies({ currentView, onNavigate, currentUser, onLogout }: Co
                             title={selectedCompanyIds.length === filteredCompanies.length ? "Desmarcar todas" : "Selecionar todas as empresas filtradas"}
                           />
                         </th>
-                        <th style={{ width: '70px' }}>Cód.</th>
-                        <th>Empresa & CNPJ/CPF</th>
-                        <th>Grupo</th>
-                        <th>Tributação</th>
-                        <th>Tipo / Envio</th>
-                        <th>Certificado</th>
-                        <th>Município</th>
+                        <th
+                          style={{ width: '76px' }}
+                          className={`comp-th-sortable${sortField === 'code' ? ' is-sorted' : ''}`}
+                          onClick={() => toggleSort('code')}
+                          title="Ordenar por Código"
+                        >
+                          <span className="comp-th-sort-inner">
+                            Cód. <ArrowUpDown size={12} />
+                          </span>
+                        </th>
+                        <th
+                          className={`comp-th-sortable${sortField === 'name' ? ' is-sorted' : ''}`}
+                          onClick={() => toggleSort('name')}
+                          title="Ordenar por Razão Social"
+                        >
+                          <span className="comp-th-sort-inner">
+                            Empresa & CNPJ/CPF <ArrowUpDown size={12} />
+                          </span>
+                        </th>
+                        <th
+                          className={`comp-th-sortable${sortField === 'group' ? ' is-sorted' : ''}`}
+                          onClick={() => toggleSort('group')}
+                          title="Ordenar por Grupo"
+                        >
+                          <span className="comp-th-sort-inner">
+                            Grupo <ArrowUpDown size={12} />
+                          </span>
+                        </th>
+                        <th
+                          className={`comp-th-sortable${sortField === 'regime' ? ' is-sorted' : ''}`}
+                          onClick={() => toggleSort('regime')}
+                          title="Ordenar por Tributação"
+                        >
+                          <span className="comp-th-sort-inner">
+                            Tributação <ArrowUpDown size={12} />
+                          </span>
+                        </th>
+                        <th
+                          className={`comp-th-sortable${sortField === 'type' ? ' is-sorted' : ''}`}
+                          onClick={() => toggleSort('type')}
+                          title="Ordenar por Tipo"
+                        >
+                          <span className="comp-th-sort-inner">
+                            Tipo / Envio <ArrowUpDown size={12} />
+                          </span>
+                        </th>
+                        <th
+                          className={`comp-th-sortable${sortField === 'cert' ? ' is-sorted' : ''}`}
+                          onClick={() => toggleSort('cert')}
+                          title="Ordenar por Certificado"
+                        >
+                          <span className="comp-th-sort-inner">
+                            Certificado <ArrowUpDown size={12} />
+                          </span>
+                        </th>
+                        <th
+                          className={`comp-th-sortable${sortField === 'city' ? ' is-sorted' : ''}`}
+                          onClick={() => toggleSort('city')}
+                          title="Ordenar por Município"
+                        >
+                          <span className="comp-th-sort-inner">
+                            Município <ArrowUpDown size={12} />
+                          </span>
+                        </th>
                         <th>Acessos & Senhas</th>
                         <th style={{ textAlign: 'right', width: '90px' }}>Ações</th>
                       </tr>

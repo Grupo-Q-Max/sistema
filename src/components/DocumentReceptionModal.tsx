@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { FileCheck, X, Search, ShieldAlert, Check, MessageCircle } from 'lucide-react';
 import { API, authHeaders } from '../api';
+import { showToast } from '../utils/toast';
 import './DocumentReceptionModal.css';
 
 interface DocumentReceptionModalProps {
@@ -72,7 +73,7 @@ export function DocumentReceptionModal({ isOpen, onClose }: DocumentReceptionMod
     if (rec.payroll !== 'RECEIVED') pendencias.push('• Cartão Ponto / Variáveis da Folha');
 
     if (pendencias.length === 0) {
-      alert('Todos os documentos desta empresa já foram marcados como recebidos!');
+      showToast('Todos os documentos desta empresa já foram marcados como recebidos!', 'info');
       return;
     }
 

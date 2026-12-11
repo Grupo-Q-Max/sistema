@@ -131,8 +131,8 @@ export function BpoClosings({ currentView, onNavigate, currentUser, onLogout }: 
     return hasSectorAccess(currentUser, 'BPO', true);
   }, [currentUser]);
 
-  const fetchClosings = async () => {
-    setLoading(true);
+  const fetchClosings = async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const res = await fetch(`${API}/api/bpo-closings?year=${selectedYear}&month=${selectedMonth}`, {
         headers: installmentHeaders(currentUser),
@@ -146,12 +146,30 @@ export function BpoClosings({ currentView, onNavigate, currentUser, onLogout }: 
     } catch (err) {
       console.error('Erro ao buscar fechamentos BPO:', err);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchClosings();
+    fetchClosings(false);
+  }, [selectedYear, selectedMonth]);
+
+  // Atualização em tempo real via SSE (Server-Sent Events)
+  useEffect(() => {
+    const handleRealtime = (e: any) => {
+      const detail = e.detail;
+      if (!detail) return;
+      if (
+        detail.type === 'BPO_CLOSING_UPDATED' ||
+        detail.type === 'COMPANY_UPDATED' ||
+        detail.type === 'COMPANY_DELETED' ||
+        detail.type === 'COMPANY_RESTORED'
+      ) {
+        void fetchClosings(true);
+      }
+    };
+    window.addEventListener('app-realtime-update', handleRealtime);
+    return () => window.removeEventListener('app-realtime-update', handleRealtime);
   }, [selectedYear, selectedMonth]);
 
   const handlePrevMonth = () => {

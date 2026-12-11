@@ -14,7 +14,7 @@ import { buildClosingProgress, summarizeClosingProgress } from '../config/closin
 import { exportToCsv } from '../utils/exportCsv';
 import { compareCodes, formatCompanyCode } from '../utils/codeSort';
 import { installmentHeaders } from '../config/installments';
-import { latestOpenPeriod } from '../config/competenceCalendar';
+import { latestOpenPeriod, periodIsOpen } from '../config/competenceCalendar';
 import { ColumnHeaderFilter, computeColumnFilterOptions, matchColumnFilterValue } from './ColumnHeaderFilter';
 import type { CurrentUser } from '../types/auth';
 import { API_URL as API } from '../api';
@@ -88,8 +88,24 @@ export function getCushmanStatusAppearance(value: any): { className: string; lab
   return { className: 'pendente', label: 'Pendente' };
 }
 
+const CUSHMAN_PERIOD_STORAGE_KEY = 'fechamento_cushman_period';
+const CUSHMAN_SCROLL_STORAGE_KEY = 'fechamento_cushman_scroll_left';
+
 export function CushmanClosings({ currentView, onNavigate, currentUser, onLogout }: Props) {
-  const [period, setPeriod] = useState(() => latestOpenPeriod());
+  const [period, setPeriod] = useState<Date>(() => {
+    try {
+      const saved = sessionStorage.getItem(CUSHMAN_PERIOD_STORAGE_KEY);
+      if (saved) {
+        const parsed = new Date(saved);
+        if (Number.isFinite(parsed.getTime()) && periodIsOpen(parsed)) {
+          return parsed;
+        }
+      }
+    } catch {
+      // ignora indisponibilidade de sessionStorage
+    }
+    return latestOpenPeriod();
+  });
   const latest = useCompetenceCalendar();
   const [mode, setMode] = useState('CUSHMAN');
   const [rows, setRows] = useState<any[]>([]);
@@ -168,11 +184,45 @@ export function CushmanClosings({ currentView, onNavigate, currentUser, onLogout
   }
 
   useEffect(() => {
+    try {
+      sessionStorage.setItem(CUSHMAN_PERIOD_STORAGE_KEY, period.toISOString());
+    } catch {
+      // ignora
+    }
+  }, [period]);
+
+  useEffect(() => {
     setRows([]);
     if (canView) void load(false);
     else setLoading(false);
     return () => { sequence.current++; };
   }, [periodKey, mode, canView, currentUser?.sessionToken]);
+
+  // Restaura e persiste a posição horizontal da barra de rolagem ao trocar de tela e voltar
+  useEffect(() => {
+    const el = tableScroll.current;
+    if (!el || loading) return;
+    try {
+      const savedLeft = Number(sessionStorage.getItem(CUSHMAN_SCROLL_STORAGE_KEY) || 0);
+      if (Number.isFinite(savedLeft) && savedLeft > 0) {
+        requestAnimationFrame(() => {
+          if (tableScroll.current) tableScroll.current.scrollLeft = savedLeft;
+          if (topScroll.current) topScroll.current.scrollLeft = savedLeft;
+        });
+      }
+    } catch {
+      // ignora
+    }
+    const onScroll = () => {
+      try {
+        sessionStorage.setItem(CUSHMAN_SCROLL_STORAGE_KEY, String(el.scrollLeft));
+      } catch {
+        // ignora
+      }
+    };
+    el.addEventListener('scroll', onScroll, { passive: true });
+    return () => el.removeEventListener('scroll', onScroll);
+  }, [loading, periodKey, mode]);
 
   // Atualização em tempo real via SSE (Server-Sent Events)
   useEffect(() => {

@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { Sidebar } from './Sidebar';
 import { API } from '../api';
+import { showToast } from '../utils/toast';
 import type { CurrentUser } from '../types/auth';
 import { formatCompanyCode } from '../utils/codeSort';
 import { formatRegimeLabel } from './CompanyDetailsModal';
@@ -169,7 +170,7 @@ export function SuspendedClients({
       await fetchSuspended();
       window.dispatchEvent(new CustomEvent('company-suspended-updated'));
     } catch (err: any) {
-      alert(err?.message || 'Erro ao reativar empresa.');
+      showToast(err?.message || 'Erro ao reativar empresa.', 'error');
     } finally {
       setReactivating(false);
     }
@@ -197,7 +198,7 @@ export function SuspendedClients({
       await fetchSuspended();
       window.dispatchEvent(new CustomEvent('company-suspended-updated'));
     } catch (err: any) {
-      alert(err?.message || 'Erro ao salvar alterações.');
+      showToast(err?.message || 'Erro ao salvar alterações.', 'error');
     } finally {
       setSubmitting(false);
     }

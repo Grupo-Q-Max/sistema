@@ -3,7 +3,7 @@ import { ClosingProgressDetails } from './ClosingProgressDetails';
 import { InstallmentCompanyPicker } from './InstallmentCompanyPicker';
 import { InstallmentsModal } from './InstallmentsModal';
 import { installmentAccess, canCreateInstallment, installmentHeaders } from '../config/installments';
-import { latestOpenPeriod } from '../config/competenceCalendar';
+import { latestOpenPeriod, periodIsOpen } from '../config/competenceCalendar';
 import { useCompetenceCalendar } from './useCompetenceCalendar';
 import { useState, useEffect, useMemo, useRef, useDeferredValue } from 'react';
 import { Sidebar } from './Sidebar';
@@ -64,6 +64,7 @@ import { ColumnHeaderFilter, computeColumnFilterOptions, matchColumnFilterValue 
 import { FocusModeModal } from './FocusModeModal';
 import { CompanyDeliveryReportModal } from './CompanyDeliveryReportModal';
 import { checkSimplesGuardian } from '../config/simplesGuardian';
+import { showToast } from '../utils/toast';
 
 function brDateToIso(val: string): string {
   const m = String(val || '').trim().match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
@@ -103,6 +104,25 @@ function getRegimeClass(regime?: string | null) {
 
 // Utilitário para calcular status e dias restantes de vencimento do certificado digital
 
+const FISCAL_PERIOD_STORAGE_KEY = 'fechamento_fiscal_period';
+const FISCAL_SCROLL_STORAGE_KEY = 'fechamento_fiscal_scroll_left';
+
+function getInitialFiscalPeriod(): { year: number; month: number } {
+  try {
+    const saved = sessionStorage.getItem(FISCAL_PERIOD_STORAGE_KEY);
+    if (saved) {
+      const parsed = new Date(saved);
+      if (Number.isFinite(parsed.getTime()) && periodIsOpen(parsed)) {
+        return { year: parsed.getUTCFullYear(), month: parsed.getUTCMonth() + 1 };
+      }
+    }
+  } catch {
+    // ignora indisponibilidade de sessionStorage
+  }
+  const latest = latestOpenPeriod();
+  return { year: latest.getUTCFullYear(), month: latest.getUTCMonth() + 1 };
+}
+
 export function Closings({ currentView, onNavigate, currentUser, onLogout }: ClosingsProps) {
   const [progressOpen, setProgressOpen] = useState(false);
   // Popover de filtro do cabeçalho aberto
@@ -110,8 +130,9 @@ export function Closings({ currentView, onNavigate, currentUser, onLogout }: Clo
 
   // Competência (mês/ano)
   const latestPeriod = useCompetenceCalendar();
-  const [selectedYear, setSelectedYear] = useState(() => latestOpenPeriod().getUTCFullYear());
-  const [selectedMonth, setSelectedMonth] = useState(() => latestOpenPeriod().getUTCMonth() + 1);
+  const initialFiscalPeriod = useMemo(() => getInitialFiscalPeriod(), []);
+  const [selectedYear, setSelectedYear] = useState(initialFiscalPeriod.year);
+  const [selectedMonth, setSelectedMonth] = useState(initialFiscalPeriod.month);
   const canGoNext = Date.UTC(selectedYear, selectedMonth - 1, 1) < latestPeriod.getTime();
   const [isManualModalOpen, setIsManualModalOpen] = useState(false);
   const [calendarError, setCalendarError] = useState('');
@@ -349,12 +370,49 @@ export function Closings({ currentView, onNavigate, currentUser, onLogout }: Clo
   };
 
   useEffect(() => {
+    try {
+      sessionStorage.setItem(
+        FISCAL_PERIOD_STORAGE_KEY,
+        new Date(Date.UTC(selectedYear, selectedMonth - 1, 1)).toISOString()
+      );
+    } catch {
+      // ignora
+    }
+  }, [selectedYear, selectedMonth]);
+
+  useEffect(() => {
     closeAllModals(); setProgressOpen(false);
     setInstallmentCompany(null); setInstallmentSummaries({}); setAllInstallmentsOpen(false); setInstallmentFocus(null);
     fetchClosings();
     fetchFinancialStatus();
     return () => { fetchSequence.current++; };
   }, [selectedYear, selectedMonth]);
+
+  // Restaura e persiste a posição horizontal da barra de rolagem ao trocar de tela e voltar
+  useEffect(() => {
+    const el = tableScroll.current;
+    if (!el || loading) return;
+    try {
+      const savedLeft = Number(sessionStorage.getItem(FISCAL_SCROLL_STORAGE_KEY) || 0);
+      if (Number.isFinite(savedLeft) && savedLeft > 0) {
+        requestAnimationFrame(() => {
+          if (tableScroll.current) tableScroll.current.scrollLeft = savedLeft;
+          if (upperScroll.current) upperScroll.current.scrollLeft = savedLeft;
+        });
+      }
+    } catch {
+      // ignora
+    }
+    const onScroll = () => {
+      try {
+        sessionStorage.setItem(FISCAL_SCROLL_STORAGE_KEY, String(el.scrollLeft));
+      } catch {
+        // ignora
+      }
+    };
+    el.addEventListener('scroll', onScroll, { passive: true });
+    return () => el.removeEventListener('scroll', onScroll);
+  }, [loading, selectedYear, selectedMonth]);
 
   // Atualização em tempo real via SSE (Server-Sent Events)
   useEffect(() => {
@@ -542,7 +600,7 @@ export function Closings({ currentView, onNavigate, currentUser, onLogout }: Clo
       await navigator.clipboard.writeText(cleanList);
       handleCopy(cleanList, `${cnpjs.length} CNPJs`);
     } catch {
-      window.alert('Não foi possível copiar os CNPJs.');
+      showToast('Não foi possível copiar os CNPJs.', 'error');
     }
   };
 
@@ -591,7 +649,7 @@ export function Closings({ currentView, onNavigate, currentUser, onLogout }: Clo
         closeAllModals();
       } else {
         const error = await res.json();
-        window.alert(error.error || 'Erro ao salvar a obrigação.');
+        showToast(error.error || 'Erro ao salvar a obrigação.', 'error');
       }
     } catch (err) {
       console.error('Erro ao salvar coluna:', err);
@@ -2184,7 +2242,7 @@ export function Closings({ currentView, onNavigate, currentUser, onLogout }: Clo
                   {activePopupConfig.actions.filter(a => a.enabled).map(action => <button key={action.id} className={action.id === 'NA' ? 'btn-action-purple-gradient' : 'btn-action-blue-gradient'} disabled={!canEditPopup || savingAction} onClick={() => {
                     if (action.id === 'SALVAR' || action.id === 'OK_DATA') {
                       const missing = activePopupConfig.fields.find(field => field.required && !(popupForm[field.key] || '').trim());
-                      if (missing) { window.alert(`Preencha o campo: ${missing.label}`); return; }
+                      if (missing) { showToast(`Preencha o campo: ${missing.label}`, 'warning'); return; }
                     }
                     const handlers: Record<PopupAction, () => void> = { NA: handleActionNA, PENDENCIA: handleActionPendencia, SEM_MOV: handleActionSemMovimento, SALVAR: handleActionSalvar, OK_DATA: activePopupConfig.fields.length ? handleActionSalvar : handleActionOkData, LIMPAR: handleActionLimpar };
                     handlers[action.id]();

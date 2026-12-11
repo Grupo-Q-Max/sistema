@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Download, X, FileSpreadsheet, CheckCircle, ShieldCheck } from 'lucide-react';
 import { API } from '../api';
+import { showToast } from '../utils/toast';
 import './CompetenceExportModal.css';
 
 interface CompetenceExportModalProps {
@@ -87,7 +88,7 @@ export function CompetenceExportModal({ isOpen, onClose }: CompetenceExportModal
       setDownloadSuccess(true);
     } catch (err) {
       console.error('Erro ao baixar exportação:', err);
-      alert('Erro ao gerar exportação.');
+      showToast('Erro ao gerar exportação.', 'error');
     } finally {
       setExporting(false);
     }

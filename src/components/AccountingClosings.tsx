@@ -66,15 +66,35 @@ export function AccountingClosings({currentView,onNavigate,currentUser,onLogout}
   const isRowEditable=(row:Row)=>!row.company?.isSuspended&&canEdit&&(isPrivileged||canUserEditCompany(currentUser,row.company,'CONTABIL'));
   const responsible=(company:any)=>company.responsibles?.find((entry:any)=>entry.sector==='CONTABIL')||null;
   const left=(company:any)=>!!company.exitDate&&new Date(company.exitDate)<new Date(Date.UTC(year+1,0,1))&&new Date(company.exitDate)<=new Date();
-  async function load(){
-    const request=++sequence.current;setLoading(true);setError('');
+  async function load(silent=false){
+    const request=++sequence.current;
+    if(!silent){setLoading(true);setError('');}
     try{const response=await fetch(`${API}/accounting-closings?year=${year}`);const data=await response.json();if(!response.ok)throw new Error(data.error||'Não foi possível carregar o Contábil.');if(request!==sequence.current)return;
       if(data.accountingApiVersion!==ACCOUNTING_API_VERSION)throw new Error('Reinicie a API para carregar a atualização do Contábil.');
       if(!data.configured)throw new Error('Prepare as colunas com npx.cmd tsx scripts/configurar-contabil.ts.');
       setRows(data.rows||[]);setColumns(data.columns||[]);setUsers(data.users||[]);
-    }catch(cause){if(request===sequence.current){setRows([]);setColumns([]);setError(cause instanceof Error?cause.message:'Erro ao carregar.');}}finally{if(request===sequence.current)setLoading(false);}
+    }catch(cause){if(request===sequence.current&&!silent){setRows([]);setColumns([]);setError(cause instanceof Error?cause.message:'Erro ao carregar.');}}finally{if(request===sequence.current&&!silent)setLoading(false);}
   }
-  useEffect(()=>{if(canView)void load();return()=>{sequence.current++;};},[year,canView]);
+  useEffect(()=>{if(canView)void load(false);return()=>{sequence.current++;};},[year,canView]);
+  // Atualização em tempo real via SSE (Server-Sent Events)
+  useEffect(()=>{
+    const handleRealtime=(e:any)=>{
+      const detail=e.detail;
+      if(!detail||!canView)return;
+      if(
+        (detail.type==='CLOSING_UPDATED'&&detail.payload?.sector==='CONTABIL')||
+        detail.type==='CLOSINGS_BULK_UPDATED'||
+        detail.type==='COMPANY_UPDATED'||
+        detail.type==='COMPANY_DELETED'||
+        detail.type==='COMPANY_RESTORED'||
+        detail.type==='COLUMNS_CHANGED'
+      ){
+        void load(true);
+      }
+    };
+    window.addEventListener('app-realtime-update',handleRealtime);
+    return()=>window.removeEventListener('app-realtime-update',handleRealtime);
+  },[year,canView]);
   useEffect(()=>{setNotes(null);setCompanyDetails(null);setMonthsClosingId('');setProgressOpen(false);setOpenHeaderFilter(null);setMonthStatusFilter('ALL');setColumnFilters({});},[year]);
   useEffect(()=>{const close=(event:KeyboardEvent)=>{if(event.key==='Escape'){setCompanyDetails(null);if(!noteSaving)setNotes(null);}};window.addEventListener('keydown',close);return()=>window.removeEventListener('keydown',close);},[noteSaving]);
   useEffect(()=>{
