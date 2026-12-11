@@ -122,8 +122,15 @@ export function registerBpo(
         orderBy: [{ code: 'asc' }, { name: 'asc' }],
       });
 
-      // Filtrar empresas elegíveis para a competência
+      // Filtrar empresas elegíveis para a competência (garantindo token exato 'BPO', sem confundir com 'BPO_FISCAL')
       const eligibleCompanies = allCompanies.filter((company: any) => {
+        const hasExactBpo =
+          Boolean(company.hasBpo) ||
+          String(company.activeSectors || '')
+            .split(',')
+            .map((s) => s.trim().toUpperCase())
+            .includes('BPO');
+        if (!hasExactBpo) return false;
         const nextMonth = new Date(Date.UTC(period.getUTCFullYear(), period.getUTCMonth() + 1, 1));
         const startOk = !company.obligationStartDate || new Date(company.obligationStartDate) < nextMonth;
         const exitOk = companyExitAllowsPeriod(company, period);
