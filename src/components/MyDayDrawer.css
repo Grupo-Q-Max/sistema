@@ -1,0 +1,547 @@
+.myday-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  background: rgba(2, 6, 23, 0.65);
+  backdrop-filter: blur(4px);
+  display: flex;
+  justify-content: flex-end;
+  animation: mydayFadeIn 0.16s ease-out;
+}
+
+@keyframes mydayFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.myday-drawer {
+  width: min(560px, 100vw);
+  height: 100vh;
+  background: #0b1120;
+  border-left: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: -12px 0 40px rgba(0, 0, 0, 0.55);
+  display: flex;
+  flex-direction: column;
+  animation: mydaySlideIn 0.2s ease-out;
+}
+
+@keyframes mydaySlideIn {
+  from {
+    transform: translateX(36px);
+    opacity: 0.7;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+.myday-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 20px 14px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  background: linear-gradient(135deg, rgba(217, 15, 129, 0.12), rgba(56, 189, 248, 0.06));
+}
+
+.myday-header-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.myday-sun-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.22), rgba(217, 15, 129, 0.22));
+  color: #fbbf24;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.myday-header h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: #f8fafc;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.myday-header p {
+  margin: 3px 0 0;
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.myday-period-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #e2e8f0;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.myday-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.myday-icon-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.04);
+  color: #cbd5e1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.myday-icon-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+}
+
+.myday-spin {
+  animation: mydaySpin 0.9s linear infinite;
+}
+
+@keyframes mydaySpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.myday-scope-bar {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 10px 20px 0;
+}
+
+.myday-scope-btn {
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.03);
+  color: #94a3b8;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.myday-scope-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.myday-scope-btn.is-active {
+  background: rgba(217, 15, 129, 0.16);
+  border-color: rgba(217, 15, 129, 0.55);
+  color: #fff;
+}
+
+.myday-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  padding: 12px 20px;
+}
+
+.myday-kpi-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.03);
+  color: #cbd5e1;
+  cursor: pointer;
+  transition: transform 0.15s, border-color 0.15s, background 0.15s;
+}
+
+.myday-kpi-card:hover {
+  transform: translateY(-1px);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.myday-kpi-card strong {
+  font-size: 18px;
+  line-height: 1.1;
+  color: #fff;
+}
+
+.myday-kpi-card span {
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.myday-kpi-card.is-critical svg {
+  color: #f87171;
+}
+
+.myday-kpi-card.is-pendency svg {
+  color: #fb923c;
+}
+
+.myday-kpi-card.is-exp svg {
+  color: #fbbf24;
+}
+
+.myday-kpi-card.is-closing svg {
+  color: #60a5fa;
+}
+
+.myday-kpi-card.is-selected {
+  border-color: #d90f81;
+  background: rgba(217, 15, 129, 0.14);
+}
+
+.myday-toolbar {
+  display: flex;
+  gap: 8px;
+  padding: 0 20px 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.myday-search {
+  position: relative;
+  flex: 1;
+  display: flex;
+  align-items: center;
+}
+
+.myday-search svg {
+  position: absolute;
+  left: 10px;
+  color: #94a3b8;
+  pointer-events: none;
+}
+
+.myday-search input {
+  width: 100%;
+  padding: 8px 10px 8px 32px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(15, 23, 42, 0.8);
+  color: #f8fafc;
+  font-size: 12.5px;
+  outline: none;
+}
+
+.myday-search input:focus {
+  border-color: #d90f81;
+}
+
+.myday-select {
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(15, 23, 42, 0.9);
+  color: #f8fafc;
+  font-size: 12px;
+  outline: none;
+  cursor: pointer;
+}
+
+.myday-select option {
+  background: #0f172a;
+  color: #f8fafc;
+}
+
+.myday-content {
+  flex: 1;
+  overflow-y: auto;
+  padding: 14px 20px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.myday-state {
+  text-align: center;
+  padding: 40px 16px;
+  color: #94a3b8;
+  font-size: 13px;
+}
+
+.myday-state.is-error {
+  color: #fca5a5;
+}
+
+.myday-empty {
+  text-align: center;
+  padding: 48px 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.myday-empty h3 {
+  margin: 4px 0 0;
+  color: #f8fafc;
+  font-size: 16px;
+}
+
+.myday-empty p {
+  margin: 0;
+  color: #94a3b8;
+  font-size: 13px;
+}
+
+.myday-reset-btn {
+  margin-top: 8px;
+  padding: 7px 14px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.myday-group {
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.02);
+  overflow: hidden;
+}
+
+.myday-group-header {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 14px;
+  background: rgba(255, 255, 255, 0.03);
+  border: none;
+  color: #f8fafc;
+  text-align: left;
+  cursor: pointer;
+}
+
+.myday-group-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.myday-group-title strong {
+  display: block;
+  font-size: 13px;
+}
+
+.myday-group-title span {
+  display: block;
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.myday-group-count {
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+}
+
+.myday-group.is-critical .myday-group-count {
+  background: rgba(239, 68, 68, 0.22);
+  color: #fca5a5;
+}
+
+.myday-group.is-high .myday-group-count {
+  background: rgba(245, 158, 11, 0.22);
+  color: #fde68a;
+}
+
+.myday-group.is-medium .myday-group-count {
+  background: rgba(59, 130, 246, 0.2);
+  color: #93c5fd;
+}
+
+.myday-group-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.myday-item {
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.myday-item-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.myday-item-company {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.myday-item-company strong {
+  font-size: 13px;
+  color: #f8fafc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.myday-item-code {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.07);
+  font-family: monospace;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #cbd5e1;
+  flex-shrink: 0;
+}
+
+.myday-sector-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid;
+  font-size: 10.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.myday-item-body {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.myday-item-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.myday-item-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: #e2e8f0;
+}
+
+.myday-item-sub {
+  font-size: 11.5px;
+  color: #94a3b8;
+}
+
+.myday-item-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.myday-badge {
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 10.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.myday-badge.is-critical {
+  background: rgba(239, 68, 68, 0.18);
+  color: #fca5a5;
+}
+
+.myday-badge.is-high {
+  background: rgba(245, 158, 11, 0.18);
+  color: #fde68a;
+}
+
+.myday-badge.is-medium {
+  background: rgba(59, 130, 246, 0.18);
+  color: #93c5fd;
+}
+
+.myday-btn-wa {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  border: 1px solid rgba(16, 185, 129, 0.4);
+  background: rgba(16, 185, 129, 0.16);
+  color: #6ee7b7;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.myday-btn-wa:hover {
+  background: rgba(16, 185, 129, 0.28);
+  color: #fff;
+}
+
+.myday-btn-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 9px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: #f8fafc;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.myday-btn-open:hover {
+  background: rgba(217, 15, 129, 0.22);
+  border-color: rgba(217, 15, 129, 0.55);
+}
+
+.myday-more-note {
+  text-align: center;
+  font-size: 11.5px;
+  color: #94a3b8;
+  padding: 6px 0 2px;
+}

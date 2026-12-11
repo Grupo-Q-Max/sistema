@@ -26,12 +26,14 @@ import {
   PauseCircle,
   DollarSign,
   Receipt,
+  Sun,
 } from 'lucide-react';
 import type { CurrentUser } from '../types/auth';
 import { ChangePasswordModal } from './ChangePasswordModal';
 import { WhatsNewModal } from './WhatsNewModal';
 import { NotificationCenter } from './NotificationCenter';
 import { OnlineUsersWidget } from './OnlineUsersWidget';
+import { MyDayDrawer } from './MyDayDrawer';
 import './Dashboard.css';
 import './Sidebar.css';
 import './CompanyQuality.css';
@@ -39,6 +41,7 @@ import { hasSectorAccess } from './ClosingSectorTabs';
 import { API } from '../api';
 
 let cachedQualitySummary: { count: number; ts: number } | null = null;
+let cachedMyDaySummary: { userId: string; critical: number; ts: number } | null = null;
 const WHATS_NEW_VERSION = 'v2.4-nov-2026';
 
 interface SidebarProps {
@@ -143,6 +146,31 @@ export function Sidebar({ currentView, onNavigate, currentUser, onLogout }: Side
   };
 
   const [suspendedCount, setSuspendedCount] = useState(0);
+  const [isMyDayOpen, setIsMyDayOpen] = useState(false);
+  const [myDayCriticalCount, setMyDayCriticalCount] = useState(() =>
+    cachedMyDaySummary && cachedMyDaySummary.userId === currentUser?.id ? cachedMyDaySummary.critical : 0
+  );
+
+  useEffect(() => {
+    if (!currentUser?.id) return;
+    if (cachedMyDaySummary && cachedMyDaySummary.userId === currentUser.id && Date.now() - cachedMyDaySummary.ts < 120_000) {
+      setMyDayCriticalCount(cachedMyDaySummary.critical);
+      return;
+    }
+    let cancelled = false;
+    fetch(`${API}/api/my-day`, { headers: installmentHeaders(currentUser) })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (cancelled || !json?.counts) return;
+        const critical = Number(json.counts.critical || 0);
+        cachedMyDaySummary = { userId: currentUser.id, critical, ts: Date.now() };
+        setMyDayCriticalCount(critical);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUser?.id]);
   const fetchSuspendedCount = async () => {
     try {
       const res = await fetch(`${API}/api/companies/suspended`);
@@ -258,6 +286,42 @@ export function Sidebar({ currentView, onNavigate, currentUser, onLogout }: Side
       </button>
 
       <nav className="crm-sidebar__nav">
+        {currentUser && (
+          <button
+            type="button"
+            className="nav-item"
+            title="Meu Dia · Pendências e vencimentos"
+            onClick={() => {
+              setMobileOpen(false);
+              setIsMyDayOpen(true);
+            }}
+            style={{
+              width: '100%',
+              background: 'linear-gradient(90deg, rgba(245, 158, 11, 0.12), rgba(217, 15, 129, 0.08))',
+              border: '1px solid rgba(245, 158, 11, 0.25)',
+              marginBottom: '6px',
+            }}
+          >
+            <Sun size={20} color="#fbbf24" />
+            <span className="nav-item-label" style={{ fontWeight: 700, color: '#fde68a' }}>
+              Meu Dia
+            </span>
+            {!collapsed && myDayCriticalCount > 0 && (
+              <span
+                className="quality-sidebar-badge"
+                style={{
+                  background: 'rgba(239, 68, 68, 0.25)',
+                  color: '#fca5a5',
+                  borderColor: 'rgba(239, 68, 68, 0.45)',
+                }}
+                title={`${myDayCriticalCount} item(ns) crítico(s) hoje`}
+              >
+                {myDayCriticalCount}
+              </span>
+            )}
+          </button>
+        )}
+
         {showDashboard && (
           <a
             href="#"
@@ -605,6 +669,19 @@ export function Sidebar({ currentView, onNavigate, currentUser, onLogout }: Side
       onClose={() => setIsWhatsNewOpen(false)}
       versionKey={WHATS_NEW_VERSION}
     />
+
+    {currentUser && (
+      <MyDayDrawer
+        isOpen={isMyDayOpen}
+        onClose={() => setIsMyDayOpen(false)}
+        onNavigate={navigate}
+        currentUser={currentUser}
+        onCountChange={(critical) => {
+          cachedMyDaySummary = { userId: currentUser.id, critical, ts: Date.now() };
+          setMyDayCriticalCount(critical);
+        }}
+      />
+    )}
     </>
   );
 }

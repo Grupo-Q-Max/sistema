@@ -21,6 +21,7 @@ import {registerDeploy} from './deploy';
 import {registerAutomation} from './automation';
 import {registerDominioStaging} from './dominioStaging';
 import { registerPowerPack } from './powerPack';
+import { registerMyDayRoutes } from './myDayService';
 import { initDailyBackupScheduler, listDatabaseBackups, createDatabaseBackup } from './backupService';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -760,6 +761,7 @@ registerDeploy(app);
 registerAutomation(app,prisma);
 registerDominioStaging(app,prisma);
 registerPowerPack(app,prisma,pool);
+registerMyDayRoutes(app, prisma, { resolveAuthenticatedUser });
 
 let appConfigCache: {
   ts: number;
