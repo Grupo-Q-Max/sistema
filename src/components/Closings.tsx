@@ -65,6 +65,7 @@ import { FocusModeModal } from './FocusModeModal';
 import { CompanyDeliveryReportModal } from './CompanyDeliveryReportModal';
 import { checkSimplesGuardian } from '../config/simplesGuardian';
 import { showToast } from '../utils/toast';
+import { FilterPresetsBar } from './FilterPresetsBar';
 
 function brDateToIso(val: string): string {
   const m = String(val || '').trim().match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
@@ -1519,6 +1520,31 @@ export function Closings({ currentView, onNavigate, currentUser, onLogout }: Clo
               </label>
             </div>
           </div>
+
+          <FilterPresetsBar
+            screenKey="closings-fiscal"
+            userId={currentUser?.id}
+            currentFilters={{
+              searchTerm,
+              onlyMyCompanies,
+              statusFilter,
+              regimeFilter,
+              responsibleFilter,
+              certFilter,
+              cityFilter,
+              installmentFilter,
+            }}
+            onApply={(f) => {
+              setSearchTerm(f.searchTerm ?? '');
+              setOnlyMyCompanies(Boolean(f.onlyMyCompanies));
+              setStatusFilter(f.statusFilter || 'ALL');
+              setRegimeFilter(f.regimeFilter || 'ALL');
+              setResponsibleFilter(f.responsibleFilter || 'ALL');
+              setCertFilter(f.certFilter || 'ALL');
+              setCityFilter(f.cityFilter || 'ALL');
+              setInstallmentFilter(f.installmentFilter || 'ALL');
+            }}
+          />
 
           {/* Chips de Filtro Rápido com Contadores em Tempo Real */}
           <div className="quick-filter-chips">

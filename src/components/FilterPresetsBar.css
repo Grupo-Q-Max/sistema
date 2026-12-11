@@ -1,0 +1,134 @@
+.filter-presets-bar {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.filter-presets-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #94a3b8;
+  white-space: nowrap;
+}
+
+.filter-presets-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.filter-preset-chip {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+  overflow: hidden;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.filter-preset-chip:hover {
+  border-color: rgba(255, 255, 255, 0.24);
+}
+
+.filter-preset-chip.is-active {
+  border-color: rgba(217, 15, 129, 0.7);
+  background: rgba(217, 15, 129, 0.18);
+}
+
+.filter-preset-apply {
+  padding: 4px 9px 4px 11px;
+  border: none;
+  background: transparent;
+  color: #e2e8f0;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.filter-preset-chip.is-active .filter-preset-apply {
+  color: #fff;
+}
+
+.filter-preset-del {
+  padding: 4px 7px 4px 3px;
+  border: none;
+  background: transparent;
+  color: #94a3b8;
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+}
+
+.filter-preset-del:hover {
+  color: #fca5a5;
+}
+
+.filter-preset-add-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px dashed rgba(255, 255, 255, 0.22);
+  background: transparent;
+  color: #cbd5e1;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s, color 0.15s, background 0.15s;
+}
+
+.filter-preset-add-btn:hover {
+  border-color: #d90f81;
+  color: #fff;
+  background: rgba(217, 15, 129, 0.1);
+}
+
+.filter-preset-form {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.filter-preset-form input {
+  width: 210px;
+  padding: 4px 9px;
+  border-radius: 7px;
+  border: 1px solid rgba(217, 15, 129, 0.55);
+  background: rgba(15, 23, 42, 0.9);
+  color: #fff;
+  font-size: 11.5px;
+  outline: none;
+}
+
+.filter-preset-confirm,
+.filter-preset-cancel {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.filter-preset-confirm {
+  background: rgba(16, 185, 129, 0.22);
+  border-color: rgba(16, 185, 129, 0.5);
+  color: #6ee7b7;
+}
+
+.filter-preset-cancel {
+  background: rgba(255, 255, 255, 0.06);
+  color: #cbd5e1;
+}

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, useDeferredValue } from 'react';
 import { Building2, CheckCircle2, Clock, AlertCircle, Sparkles, Search, ChevronLeft, ChevronRight, RefreshCw, Settings2, Eye, X, ExternalLink, Calendar, FileText, Check, History } from 'lucide-react';
 import { Sidebar } from './Sidebar';
+import { FilterPresetsBar } from './FilterPresetsBar';
 import { ClosingSectorTabs } from './ClosingSectorTabs';
 import { ClosingProgressDetails } from './ClosingProgressDetails';
 import { CushmanCompanyModal } from './CushmanCompanyModal';
@@ -565,6 +566,19 @@ export function CushmanClosings({ currentView, onNavigate, currentUser, onLogout
                   </button>
                 </div>
               </div>
+
+              <FilterPresetsBar
+                screenKey="closings-cushman"
+                userId={currentUser?.id}
+                currentFilters={{ search, mode, status, city, cert }}
+                onApply={(f) => {
+                  setSearch(f.search ?? '');
+                  setMode(f.mode || 'CUSHMAN');
+                  setStatus(f.status || 'ALL');
+                  setCity(f.city || 'ALL');
+                  setCert(f.cert || 'ALL');
+                }}
+              />
 
               <div className="payroll-table-meta">
                 <span>{filtered.length} empresa(s) exibida(s) · {activeRows.length} na competência</span>

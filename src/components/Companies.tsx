@@ -36,6 +36,7 @@ import {
   DollarSign,
   Receipt,
   SlidersHorizontal,
+  History,
 } from 'lucide-react';
 import {
   DEFAULT_BPO_FISCAL_ITEMS,
@@ -43,6 +44,8 @@ import {
   type BpoFiscalItem,
 } from '../config/bpoFiscal';
 import { CompanyBpoSections } from './CompanyBpoSections';
+import { CompanyHistoryTimeline } from './CompanyHistoryTimeline';
+import { FilterPresetsBar } from './FilterPresetsBar';
 import type { BpoBankAccount } from '../shared/types';
 import { Sidebar } from './Sidebar';
 import { TableSkeleton, ButtonSpinner } from './LoadingSkeleton';
@@ -217,6 +220,7 @@ export function Companies({ currentView, onNavigate, currentUser, onLogout }: Co
 
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [companyModalTab, setCompanyModalTab] = useState<'FORM' | 'HISTORY'>('FORM');
   const [editingCompany, setEditingCompany] = useState<Company | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [searchingCnpj, setSearchingCnpj] = useState(false);
@@ -460,10 +464,12 @@ export function Companies({ currentView, onNavigate, currentUser, onLogout }: Co
     setShowCertPwd(false);
     setShowGinfessPwd(false);
     setShowGissPwd(false);
+    setCompanyModalTab('FORM');
     setIsModalOpen(true);
   };
 
   const openEditCompanyModal = (company: Company) => {
+    setCompanyModalTab('FORM');
     setEditingCompany(company);
     setCode(company.code || '');
     setCnpj(formatCnpjMask(company.cnpj));
@@ -1549,6 +1555,37 @@ export function Companies({ currentView, onNavigate, currentUser, onLogout }: Co
                   )}
                 </div>
               </div>
+
+              <FilterPresetsBar
+                screenKey="companies"
+                userId={currentUser?.id}
+                currentFilters={{
+                  searchTerm,
+                  onlyMyCompanies,
+                  filterSituation,
+                  filterRegime,
+                  filterType,
+                  filterCert,
+                  filterGroup,
+                  filterCity,
+                  filterSector,
+                  filterResponsible,
+                  filterDelivery,
+                }}
+                onApply={(f) => {
+                  setSearchTerm(f.searchTerm ?? '');
+                  setOnlyMyCompanies(Boolean(f.onlyMyCompanies));
+                  setFilterSituation((f.filterSituation as any) || 'ACTIVE');
+                  setFilterRegime(f.filterRegime || 'ALL');
+                  setFilterType(f.filterType || 'ALL');
+                  setFilterCert(f.filterCert || 'ALL');
+                  setFilterGroup(f.filterGroup || 'ALL');
+                  setFilterCity(f.filterCity || 'ALL');
+                  setFilterSector((f.filterSector as any) || 'ALL');
+                  setFilterResponsible(f.filterResponsible || 'ALL');
+                  setFilterDelivery(f.filterDelivery || 'ALL');
+                }}
+              />
             </div>
 
             {/* Tabela de Empresas */}
@@ -1910,6 +1947,56 @@ export function Companies({ currentView, onNavigate, currentUser, onLogout }: Co
                 </button>
               </div>
 
+              {editingCompany && (
+                <div style={{ display: 'flex', gap: '8px', padding: '10px 24px 0', borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
+                  <button
+                    type="button"
+                    onClick={() => setCompanyModalTab('FORM')}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      padding: '8px 14px',
+                      background: 'transparent',
+                      border: 'none',
+                      borderBottom: companyModalTab === 'FORM' ? '2px solid #d90f81' : '2px solid transparent',
+                      color: companyModalTab === 'FORM' ? '#fff' : '#94a3b8',
+                      fontSize: '13px',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <Building2 size={15} />
+                    Dados Cadastrais
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCompanyModalTab('HISTORY')}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      padding: '8px 14px',
+                      background: 'transparent',
+                      border: 'none',
+                      borderBottom: companyModalTab === 'HISTORY' ? '2px solid #d90f81' : '2px solid transparent',
+                      color: companyModalTab === 'HISTORY' ? '#fff' : '#94a3b8',
+                      fontSize: '13px',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <History size={15} />
+                    Histórico / Timeline
+                  </button>
+                </div>
+              )}
+
+              {editingCompany && companyModalTab === 'HISTORY' ? (
+                <div className="modal-body">
+                  <CompanyHistoryTimeline companyId={editingCompany.id} companyName={editingCompany.name} />
+                </div>
+              ) : (
               <form onSubmit={handleSubmit} className="modal-body">
                 {modalError && (
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '10px 14px', borderRadius: '8px', background: 'rgba(239,68,68,0.15)', border: '1px solid rgba(239,68,68,0.35)', color: '#fca5a5', fontSize: '13px' }}>
@@ -2632,6 +2719,7 @@ export function Companies({ currentView, onNavigate, currentUser, onLogout }: Co
                   </button>
                 </div>
               </form>
+              )}
             </div>
           </div>
         )}

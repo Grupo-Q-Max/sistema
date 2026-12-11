@@ -2400,6 +2400,58 @@ app.get('/api/companies', async (req, res) => {
   }
 });
 
+// Histórico / Timeline de auditoria da empresa (cadastro + fechamentos)
+app.get('/api/companies/:id/history', async (req, res) => {
+  try {
+    const companyId = String(req.params.id);
+    const company = await prisma.company.findUnique({
+      where: { id: companyId },
+      select: { id: true, name: true, code: true, createdAt: true, updatedAt: true },
+    });
+    if (!company) {
+      return res.status(404).json({ error: 'Empresa não encontrada' });
+    }
+
+    const recentClosings = await prisma.closing.findMany({
+      where: { companyId },
+      select: { id: true },
+      orderBy: { referencePeriod: 'desc' },
+      take: 36,
+    });
+    const entityIds = [companyId, ...recentClosings.map((c: { id: string }) => c.id)];
+
+    const logs = await prisma.systemLog.findMany({
+      where: { entityId: { in: entityIds } },
+      orderBy: { createdAt: 'desc' },
+      take: 80,
+      select: {
+        id: true,
+        userName: true,
+        userEmail: true,
+        action: true,
+        entity: true,
+        entityId: true,
+        details: true,
+        createdAt: true,
+      },
+    });
+
+    res.json({
+      company: {
+        id: company.id,
+        name: company.name,
+        code: formatCompanyCode(company.code) || null,
+        createdAt: company.createdAt,
+        updatedAt: company.updatedAt,
+      },
+      events: logs,
+    });
+  } catch (error) {
+    console.error('Erro ao buscar histórico da empresa:', error);
+    res.status(500).json({ error: 'Erro ao carregar histórico da empresa.' });
+  }
+});
+
 // Busca individual de empresa por ID com campos descriptografados
 app.get('/api/companies/:id', async (req, res, next) => {
   if (req.params.id === 'suspended') return next();

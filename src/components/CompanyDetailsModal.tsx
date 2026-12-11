@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Building2, AlertTriangle, Copy, Eye, EyeOff, ExternalLink, CheckCircle2, PauseCircle } from 'lucide-react';
+import { Building2, AlertTriangle, Copy, Eye, EyeOff, ExternalLink, CheckCircle2, PauseCircle, History } from 'lucide-react';
 import { formatCompanyCode } from '../utils/codeSort';
 import { formatFlexibleDateBr, getCertificateExpirationStatus } from '../config/dateUtils';
+import { CompanyHistoryTimeline } from './CompanyHistoryTimeline';
 import './Closings.css';
 
 export function formatDateBr(dateVal?: string | Date | null): string {
@@ -85,6 +86,7 @@ export function CompanyDetailsModal({
   const [isSavingNotes, setIsSavingNotes] = useState(false);
   const [notesSavedSuccess, setNotesSavedSuccess] = useState(false);
   const [notesError, setNotesError] = useState('');
+  const [activeTab, setActiveTab] = useState<'DETAILS' | 'HISTORY'>('DETAILS');
 
   const handleInsertStamp = () => {
     const now = new Date();
@@ -139,7 +141,54 @@ export function CompanyDetailsModal({
                   </button>
                 </div>
 
+                <div style={{ display: 'flex', gap: '8px', padding: '10px 20px 0', borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('DETAILS')}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      padding: '8px 14px',
+                      background: 'transparent',
+                      border: 'none',
+                      borderBottom: activeTab === 'DETAILS' ? '2px solid #8b5cf6' : '2px solid transparent',
+                      color: activeTab === 'DETAILS' ? '#fff' : '#94a3b8',
+                      fontSize: '13px',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <Building2 size={14} />
+                    Dados & Acessos
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('HISTORY')}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      padding: '8px 14px',
+                      background: 'transparent',
+                      border: 'none',
+                      borderBottom: activeTab === 'HISTORY' ? '2px solid #8b5cf6' : '2px solid transparent',
+                      color: activeTab === 'HISTORY' ? '#fff' : '#94a3b8',
+                      fontSize: '13px',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <History size={14} />
+                    Histórico / Timeline
+                  </button>
+                </div>
+
                 <div className="closing-modal-body">
+                  {activeTab === 'HISTORY' ? (
+                    <CompanyHistoryTimeline companyId={c.id} companyName={c.name} />
+                  ) : (
+                  <>
                   {copyMessage && <p role="status">{copyMessage}</p>}
                   {/* Banner de Status do Certificado com Exclamação se < 30 dias ou vencido */}
                   {certInfo && (
@@ -781,6 +830,8 @@ export function CompanyDetailsModal({
                       Fechar Detalhes
                     </button>
                   </div>
+                  </>
+                  )}
                 </div>
               </div>
             </div>

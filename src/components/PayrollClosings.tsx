@@ -4,6 +4,7 @@ import { memo, useEffect, useMemo, useRef, useState, useDeferredValue } from 're
 import { Building2, CheckCircle2, ChevronLeft, ChevronRight, Eye, EyeOff, RefreshCw, Users, X, ExternalLink, AlertTriangle, Copy, Search, AlertCircle, Check, Calendar, FileText, Clock, Sparkles, History, BarChart3, Zap, PauseCircle } from 'lucide-react';
 import { CompanyDetailsModal, getCertificateStatus, formatCnpj, formatRegimeLabel } from './CompanyDetailsModal';
 import { Sidebar } from './Sidebar';
+import { FilterPresetsBar } from './FilterPresetsBar';
 import { ClosingSectorTabs, hasSectorAccess } from './ClosingSectorTabs';
 import { TableSkeleton, ButtonSpinner } from './LoadingSkeleton';
 import { CellAuditModal } from './CellAuditModal';
@@ -1067,6 +1068,29 @@ export function PayrollClosings({ currentView, onNavigate, currentUser, onLogout
                   </button>
                 </div>
               </div>
+
+              <FilterPresetsBar
+                screenKey="closings-dp"
+                userId={currentUser?.id}
+                currentFilters={{
+                  search,
+                  onlyMyCompanies,
+                  statusFilter,
+                  responsibleFilter,
+                  regimeFilter,
+                  certFilter,
+                  groupFilter,
+                }}
+                onApply={(f) => {
+                  setSearch(f.search ?? '');
+                  setOnlyMyCompanies(Boolean(f.onlyMyCompanies));
+                  setStatusFilter(f.statusFilter || 'ALL');
+                  setResponsibleFilter(f.responsibleFilter || 'ALL');
+                  setRegimeFilter(f.regimeFilter || 'ALL');
+                  setCertFilter(f.certFilter || 'ALL');
+                  setGroupFilter(f.groupFilter || 'ALL');
+                }}
+              />
 
               {/* Chips de Filtro Rápido com Contadores em Tempo Real */}
               <div className="quick-filter-chips">

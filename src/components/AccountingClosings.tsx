@@ -4,6 +4,7 @@ import {groupAccountingColumns,buildClosingProgress,summarizeClosingProgress} fr
 import {useEffect,useMemo,useRef,useState,useDeferredValue} from 'react';
 import {Building2,FileCheck,CheckCircle2,Clock,AlertCircle,Sparkles,Search,ChevronLeft,ChevronRight,ExternalLink,AlertTriangle,Copy,RefreshCw,LockKeyhole,X,Users,BarChart3,Calendar,PauseCircle,Flag} from 'lucide-react';
 import {Sidebar} from './Sidebar';
+import {FilterPresetsBar} from './FilterPresetsBar';
 import {CompanyDetailsModal,getCertificateStatus,formatCnpj,formatRegimeLabel} from './CompanyDetailsModal';
 import {BulkAssignResponsibleModal} from './BulkAssignResponsibleModal';
 import {BulkPriorityModal} from './BulkPriorityModal';
@@ -699,6 +700,32 @@ export function AccountingClosings({currentView,onNavigate,currentUser,onLogout}
           Exportar
         </button>
       </div></div>
+      <FilterPresetsBar
+        screenKey="closings-accounting"
+        userId={currentUser?.id}
+        currentFilters={{
+          search,
+          onlyMyCompanies,
+          statusFilter,
+          situation,
+          regime,
+          groupFilter,
+          responsibleFilter,
+          priorityFilter,
+          certFilter,
+        }}
+        onApply={(f) => {
+          setSearch(f.search ?? '');
+          setOnlyMyCompanies(Boolean(f.onlyMyCompanies));
+          setStatusFilter((f.statusFilter as any) || 'ALL');
+          setSituation(f.situation || 'ALL');
+          setRegime(f.regime || 'ALL');
+          setGroupFilter(f.groupFilter || 'ALL');
+          setResponsibleFilter(f.responsibleFilter || 'ALL');
+          setPriorityFilter((f.priorityFilter as any) || 'ALL');
+          setCertFilter(f.certFilter || 'ALL');
+        }}
+      />
       <div className="payroll-table-meta"><span>{loading?'Carregando...':`${filtered.length} de ${scopedRows.length} empresas`} · Ano {year}</span><span className="payroll-save-status" aria-live="polite">{pending>0?<><ButtonSpinner/>Salvando alterações...</>:<><CheckCircle2 size={14}/>Salvamento automático</>}</span></div>
       {error&&<p className="payroll-error" role="alert">{error}<button onClick={()=>{void load();}}>Tentar novamente</button></p>}
       <div className="closings-table-card">{loading?<div className="payroll-loading"><TableSkeleton count={6}/></div>:<><div className="payroll-scroll-top" ref={upperScroll} onScroll={event=>syncScroll(event.currentTarget,tableScroll.current)}><div style={{width:scrollWidth||4200,height:1}}/></div><div className="closings-table-wrapper payroll-table-scroll" ref={tableScroll} onScroll={event=>syncScroll(event.currentTarget,upperScroll.current)}><table className="closings-table payroll-table accounting-table" style={{minWidth:1400+visibleColumns.length*170}}><thead><tr>
