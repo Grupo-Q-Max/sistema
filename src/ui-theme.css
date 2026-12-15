@@ -320,7 +320,7 @@ body {
 #root .closing-modal-content {
   width:min(820px,100%)
 }
-#root .closing-modal-content:not(.wide):not(.large-info):not(.installments-modal):not(.installment-form-modal):not(.installment-payment-modal):not(.cushman-dialog):not([aria-labelledby="accounting-months-title"]) {
+#root .closing-modal-content:not(.wide):not(.large-info):not(.installments-modal):not(.installment-form-modal):not(.installment-payment-modal):not(.cushman-dialog):not(.accounting-notes-modal):not([aria-labelledby="accounting-months-title"]) {
   max-width:min(520px,calc(100vw - 32px))!important
 }
 #root .installments-modal {

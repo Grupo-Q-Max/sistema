@@ -995,8 +995,31 @@ export function AccountingClosings({currentView,onNavigate,currentUser,onLogout}
         <td><button className="copy-badge-btn" title="Copiar CNPJ" onClick={()=>{void navigator.clipboard.writeText(company.cnpj||'').then(()=>setCopied('CNPJ copiado!')).catch(()=>setError('Não foi possível copiar.'));}}>{formatCnpj(company.cnpj||'')}<Copy size={12}/></button></td>
         <td><span className={`status-badge ${left(company)?'pending':'completed'}`}>{left(company)?`Saiu em ${new Date(company.exitDate).toLocaleDateString('pt-BR',{timeZone:'UTC'})}`:'Ativa'}</span></td>
         <td><span className={`tax-regime-pill ${company.taxRegime==='SIMPLES_NACIONAL'||company.taxRegime==='SIMPLES_NACIONAL_HIBRIDO'?'simples':company.taxRegime?.includes('PRESUMIDO')?'presumido':company.taxRegime?.includes('REAL')?'real':company.taxRegime==='MEI'?'mei':''}`}>{formatRegimeLabel(company.taxRegime||'')}</span></td>
-        {visibleColumns.map(column=>{if(column.isMonthsGroup){const values=column.months.map((monthColumn:any)=>row.columnsData[resolveColumnKey(monthColumn)||monthColumn.id]).filter((value:any)=>value!==NOT_CLIENT);const done=values.filter((value:any)=>['OK - FINALIZADO','SEM MOVIMENTO'].includes(parseMonthValue(value).status)).length;return <td key={column.id}><button type="button" className="accounting-months-button" onClick={()=>setMonthsClosingId(row.closingId)} aria-label={`Ver meses de ${company.name}`}><strong>Meses · {year}</strong><small>{values.length?`${done} / ${values.length} meses concluídos · abrir`:'Não é cliente no período · abrir'}</small></button></td>;}const key=resolveColumnKey(column)||column.id;const value=row.columnsData[key];const month=accountingMonth(column);const blocked=!!month&&Date.UTC(year,month-1,1)>latestPeriod.getTime();return <td key={column.id} className={month?`accounting-month ${monthClass(value)}`:''} title={blocked?'Esta competência abre no mês seguinte':value===NOT_CLIENT?'Definido pelas datas de obrigação e saída':undefined}>
-          {month&&value===NOT_CLIENT?<span className="obligation-btn na accounting-not-client">{NOT_CLIENT}</span>:month?<AccountingMonthInput value={value} disabled={!isRowEditable(row)||column.isEditable===false||blocked} onSave={next=>save(row,column,next)} ariaLabel={`${column.name} de ${company.name}`}/>:key==='cont_prioridade'?<AccountingPriorityInput value={value} disabled={!isRowEditable(row)||column.isEditable===false} onSave={next=>save(row,column,next)} ariaLabel={`Prioridade de ${company.name}`}/>:key==='cont_balancete'?<AccountingDocumentationInput value={value} disabled={!isRowEditable(row)||column.isEditable===false} onSave={next=>save(row,column,next)} ariaLabel={`Documentação de ${company.name}`}/>:key==='cont_observacao'?<button className="copy-badge-btn" style={{background:value?'rgba(99,102,241,.15)':undefined}} title={value||'Observações Contábil'} onClick={()=>{setNotes({row,column});setNoteDraft(value||'');setNoteError('');}}>{value?String(value).slice(0,16)+(String(value).length>16?'...':''):'+ Obs'}</button>:<PayrollInput column={column} value={value} disabled={!isRowEditable(row)||column.isEditable===false||blocked} onSave={next=>save(row,column,next)}/>}
+        {visibleColumns.map(column=>{
+          if(column.isMonthsGroup){const values=column.months.map((monthColumn:any)=>row.columnsData[resolveColumnKey(monthColumn)||monthColumn.id]).filter((value:any)=>value!==NOT_CLIENT);const done=values.filter((value:any)=>['OK - FINALIZADO','SEM MOVIMENTO'].includes(parseMonthValue(value).status)).length;return <td key={column.id}><button type="button" className="accounting-months-button" onClick={()=>setMonthsClosingId(row.closingId)} aria-label={`Ver meses de ${company.name}`}><strong>Meses · {year}</strong><small>{values.length?`${done} / ${values.length} meses concluídos · abrir`:'Não é cliente no período · abrir'}</small></button></td>;}
+          const key = resolveColumnKey(column) || column.id;
+          const value = row.columnsData[key];
+          if (key === 'cont_observacao') {
+            const note = String(value ?? '');
+            const hasNote = note.trim().length > 0;
+            return (
+              <td key={column.id}>
+                <button
+                  type="button"
+                  className={hasNote ? 'copy-badge-btn accounting-note-present' : 'copy-badge-btn'}
+                  onClick={() => {
+                    setNotes({row, column});
+                    setNoteDraft(note);
+                    setNoteError('');
+                  }}
+                >
+                  {hasNote ? 'CONTÉM OBSERVAÇÃO' : '+ Obs'}
+                </button>
+              </td>
+            );
+          }
+          const month=accountingMonth(column);const blocked=!!month&&Date.UTC(year,month-1,1)>latestPeriod.getTime();return <td key={column.id} className={month?`accounting-month ${monthClass(value)}`:''} title={blocked?'Esta competência abre no mês seguinte':value===NOT_CLIENT?'Definido pelas datas de obrigação e saída':undefined}>
+          {month&&value===NOT_CLIENT?<span className="obligation-btn na accounting-not-client">{NOT_CLIENT}</span>:month?<AccountingMonthInput value={value} disabled={!isRowEditable(row)||column.isEditable===false||blocked} onSave={next=>save(row,column,next)} ariaLabel={`${column.name} de ${company.name}`}/>:key==='cont_prioridade'?<AccountingPriorityInput value={value} disabled={!isRowEditable(row)||column.isEditable===false} onSave={next=>save(row,column,next)} ariaLabel={`Prioridade de ${company.name}`}/>:key==='cont_balancete'?<AccountingDocumentationInput value={value} disabled={!isRowEditable(row)||column.isEditable===false} onSave={next=>save(row,column,next)} ariaLabel={`Documentação de ${company.name}`}/>:<PayrollInput column={column} value={value} disabled={!isRowEditable(row)||column.isEditable===false||blocked} onSave={next=>save(row,column,next)}/>}
         </td>;})}
       </tr>;})}</tbody></table></div></>}</div>
     </>}
@@ -1032,7 +1055,58 @@ export function AccountingClosings({currentView,onNavigate,currentUser,onLogout}
       />
     );
   })()}
-  {notes&&<div className="closing-modal-backdrop" onClick={()=>{if(!noteSaving)setNotes(null);}}><div className="closing-modal-content" style={{maxWidth:520}} onClick={event=>event.stopPropagation()}><div className="closing-modal-header"><div className="closing-modal-title purple">Observações Contábil · {year}</div><button className="closing-modal-close-btn" aria-label="Fechar observações" disabled={noteSaving} onClick={()=>setNotes(null)}><X size={20}/></button></div><div className="closing-modal-body"><p>{notes.row.company.name}</p><textarea className="payroll-note-textarea" value={noteDraft} disabled={!isRowEditable(notes.row)||noteSaving||notes.column.isEditable===false} onChange={event=>setNoteDraft(event.target.value)} rows={6}/>{noteError&&<p role="alert">{noteError}</p>}<div className="sub-modal-actions"><button className="btn-secondary-light" disabled={noteSaving} onClick={()=>setNotes(null)}>Fechar</button>{isRowEditable(notes.row)&&notes.column.isEditable!==false&&<button className="btn-primary-gradient" disabled={noteSaving} onClick={async()=>{setNoteSaving(true);setNoteError('');try{await save(notes.row,notes.column,noteDraft);setNotes(null);}catch(cause){setNoteError(cause instanceof Error?cause.message:'Erro ao salvar.');}finally{setNoteSaving(false);}}}>{noteSaving?'Salvando...':'Salvar observações'}</button>}</div></div></div></div>}
+  {notes && (
+    <div className="closing-modal-backdrop" onClick={() => { if (!noteSaving) setNotes(null); }}>
+      <div
+        className="closing-modal-content accounting-notes-modal"
+        role="dialog"
+        aria-labelledby="accounting-notes-title"
+        onClick={event => event.stopPropagation()}
+      >
+        <div className="closing-modal-header">
+          <div className="closing-modal-title purple" id="accounting-notes-title">Observações Contábil · {year}</div>
+          <button type="button" className="closing-modal-close-btn" aria-label="Fechar observações" disabled={noteSaving} onClick={() => setNotes(null)}>
+            <X size={20}/>
+          </button>
+        </div>
+        <div className="closing-modal-body">
+          <p>{notes.row.company.name}</p>
+          <textarea
+            className="payroll-note-textarea"
+            aria-label="Observação contábil"
+            value={noteDraft}
+            disabled={!isRowEditable(notes.row) || noteSaving || notes.column.isEditable === false}
+            onChange={event => setNoteDraft(event.target.value)}
+          />
+          {noteError && <p role="alert">{noteError}</p>}
+          <div className="sub-modal-actions">
+            <button type="button" className="btn-secondary-light" disabled={noteSaving} onClick={() => setNotes(null)}>Fechar</button>
+            {isRowEditable(notes.row) && notes.column.isEditable !== false && (
+              <button
+                type="button"
+                className="btn-primary-gradient"
+                disabled={noteSaving}
+                onClick={async () => {
+                  setNoteSaving(true);
+                  setNoteError('');
+                  try {
+                    await save(notes.row, notes.column, noteDraft);
+                    setNotes(null);
+                  } catch (cause) {
+                    setNoteError(cause instanceof Error ? cause.message : 'Erro ao salvar.');
+                  } finally {
+                    setNoteSaving(false);
+                  }
+                }}
+              >
+                {noteSaving ? 'Salvando...' : 'Salvar observações'}
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  )}
   {selectedCompanyIds.length > 0 && (
     <div className="companies-bulk-bar">
       <div className="bulk-bar-info">
