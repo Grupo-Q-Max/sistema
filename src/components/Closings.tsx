@@ -47,6 +47,7 @@ import { ResponsibleWorkloadModal } from './ResponsibleWorkloadModal';
 import { FiscalFocusDrawer } from './FiscalFocusDrawer';
 import { ManualCompetenceModal } from './ManualCompetenceModal';
 import { ClosingSectorTabs, hasSectorAccess } from './ClosingSectorTabs';
+import { ClosingNoteButton } from './ClosingNoteButton';
 import { CellAuditModal } from './CellAuditModal';
 import { BulkActionModal } from './BulkActionModal';
 import { BulkAssignResponsibleModal } from './BulkAssignResponsibleModal';
@@ -331,6 +332,7 @@ export function Closings({ currentView, onNavigate, currentUser, onLogout }: Clo
   const canEditPopup = Boolean(activeModal?.row && isRowEditable(activeModal.row) && activePopupColumn?.isEditable !== false);
 
   const [notesText, setNotesText] = useState('');
+  const [notesSaving, setNotesSaving] = useState(false);
 
   // Busca dados de fechamento
   const fetchClosings = async (silent = false) => {
@@ -452,7 +454,7 @@ export function Closings({ currentView, onNavigate, currentUser, onLogout }: Clo
             return r;
           })
         );
-      } else if (detail.type === 'COMPANY_UPDATED' || detail.type === 'COMPANY_DELETED' || detail.type === 'COMPANY_RESTORED' || detail.type === 'COLUMNS_CHANGED') {
+      } else if (detail.type === 'FISCAL_NOTES_UPDATED' || detail.type === 'COMPANY_UPDATED' || detail.type === 'COMPANY_DELETED' || detail.type === 'COMPANY_RESTORED' || detail.type === 'COLUMNS_CHANGED') {
         void fetchClosings(true);
       }
     };
@@ -777,33 +779,29 @@ export function Closings({ currentView, onNavigate, currentUser, onLogout }: Clo
     });
   };
 
+  const saveFiscalNotes = async (row: any, notes: string) => {
+    if (!isRowEditable(row)) throw new Error('Você só pode editar empresas sob sua responsabilidade no Fiscal.');
+    const companyId = row.company.id;
+    const res = await fetch(`${API}/api/companies/${companyId}/notes`, {
+      method: 'PUT',
+      headers: installmentHeaders(currentUser),
+      body: JSON.stringify({ notes, notesScope: 'FISCAL' }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Erro ao salvar a observação fiscal.');
+    setRows(prev => prev.map(item => item.company.id === companyId ? { ...item, fiscalNotes: data.fiscalNotes } : item));
+  };
+
   const handleSaveNotes = async () => {
-    if (!activeModal || !isRowEditable(activeModal.row)) return;
+    if (!activeModal || notesSaving) return;
+    setNotesSaving(true);
     try {
-      const res = await fetch(`${API}/api/companies/${activeModal.row.company.id}/notes`, {
-        method: 'PUT',
-        headers: installmentHeaders(currentUser),
-        body: JSON.stringify({ notes: notesText, notesScope: 'FISCAL' }),
-      });
-      if (res.ok) {
-        setRows((prev) =>
-          prev.map((r) => {
-            if (r.company.id === activeModal.row.company.id) {
-              return {
-                ...r,
-                company: {
-                  ...r.company,
-                  notes: notesText,
-                },
-              };
-            }
-            return r;
-          })
-        );
-        closeAllModals();
-      }
+      await saveFiscalNotes(activeModal.row, notesText);
+      setActiveModal(current => current === activeModal ? null : current);
     } catch (err) {
-      console.error('Erro ao salvar notas:', err);
+      showToast(err instanceof Error ? err.message : 'Erro ao salvar a observação fiscal.', 'error');
+    } finally {
+      setNotesSaving(false);
     }
   };
 
@@ -1740,7 +1738,7 @@ export function Closings({ currentView, onNavigate, currentUser, onLogout }: Clo
                       </th>
 
                       <th>CNPJ</th>
-                      <th>Observações</th>
+                      <th>Observações do Fiscal</th>
                       {viewInstallments && (
                         <th style={{ minWidth: '155px' }}>
                           <div className="th-header-cell">
@@ -2172,17 +2170,13 @@ export function Closings({ currentView, onNavigate, currentUser, onLogout }: Clo
 
                             {/* 7. Observações do Fiscal */}
                             <td>
-                              <button
-                                className="copy-badge-btn"
-                                style={{ background: c.notes ? 'rgba(99, 102, 241, 0.15)' : undefined }}
+                              <ClosingNoteButton
+                                note={r.fiscalNotes ?? ''}
                                 onClick={() => {
-                                  setNotesText(c.notes || '');
+                                  setNotesText(r.fiscalNotes ?? '');
                                   setActiveModal({ type: 'NOTES', row: r });
                                 }}
-                                title={c.notes || 'Adicionar observação'}
-                              >
-                                {c.notes ? `${c.notes.slice(0, 16)}...` : '+ Obs'}
-                              </button>
+                              />
                             </td>
 
                             {viewInstallments && <td><div className="fiscal-installment-cell">{(() => { const summary = installmentSummaries[c.id]; const disabled = summary?.status === 'NA' || !summary; return <button className={`obligation-btn ${summary?.status === 'OVERDUE' ? 'pendencia' : summary?.status === 'PAID' ? 'ok-data' : summary?.status === 'NA' ? 'na' : 'pendente'}`} disabled={disabled} title={summary?.status === 'NA' ? 'Empresa sem parcelamentos cadastrados' : 'Consultar todos os parcelamentos desta empresa'} onClick={() => { setInstallmentCreate(false); setInstallmentFocus(null); setInstallmentCompany(c); }}>{summary?.label || (installmentError ? 'Indisponível' : 'Carregando...')}</button>; })()}</div></td>}
@@ -2416,14 +2410,14 @@ export function Closings({ currentView, onNavigate, currentUser, onLogout }: Clo
 
         {/* Sub-modal: Observações do Fiscal */}
         {activeModal?.type === 'NOTES' && (
-          <div className="closing-modal-backdrop" onClick={closeAllModals}>
-            <div className="closing-modal-content" style={{ maxWidth: '500px' }} onClick={(e) => e.stopPropagation()}>
+          <div className="closing-modal-backdrop" onClick={() => { if (!notesSaving) closeAllModals(); }}>
+            <div className="closing-modal-content" role="dialog" aria-labelledby="fiscal-notes-title" style={{ maxWidth: '500px' }} onClick={(e) => e.stopPropagation()}>
               <div className="closing-modal-header">
-                <div className="closing-modal-title">
+                <div className="closing-modal-title" id="fiscal-notes-title">
                   <Info size={20} />
                   Observações do Fiscal
                 </div>
-                <button className="closing-modal-close-btn" onClick={closeAllModals}>
+                <button className="closing-modal-close-btn" aria-label="Fechar observações" disabled={notesSaving} onClick={closeAllModals}>
                   &times;
                 </button>
               </div>
@@ -2433,9 +2427,11 @@ export function Closings({ currentView, onNavigate, currentUser, onLogout }: Clo
                 </p>
                 <textarea
                   rows={5}
+                  aria-label="Observação fiscal"
                   placeholder="Digite as observações específicas deste cliente para o setor Fiscal..."
                   value={notesText}
-                  disabled={!isRowEditable(activeModal.row)}
+                  readOnly={!isRowEditable(activeModal.row)}
+                  disabled={notesSaving}
                   onChange={(e) => setNotesText(e.target.value)}
                   style={{
                     padding: '10px 12px',
@@ -2446,12 +2442,14 @@ export function Closings({ currentView, onNavigate, currentUser, onLogout }: Clo
                   }}
                 />
                 <div className="sub-modal-actions" style={{ marginTop: '12px' }}>
-                  <button className="btn-secondary-light" onClick={closeAllModals}>
-                    Cancelar
+                  <button className="btn-secondary-light" disabled={notesSaving} onClick={closeAllModals}>
+                    Fechar
                   </button>
-                  <button className="btn-primary-gradient" disabled={!isRowEditable(activeModal.row)} onClick={handleSaveNotes}>
-                    Salvar Observação
-                  </button>
+                  {isRowEditable(activeModal.row) && (
+                    <button className="btn-primary-gradient" disabled={notesSaving} onClick={handleSaveNotes}>
+                      {notesSaving ? 'Salvando...' : 'Salvar Observação'}
+                    </button>
+                  )}
                 </div>
               </div>
             </div>
@@ -2464,6 +2462,7 @@ export function Closings({ currentView, onNavigate, currentUser, onLogout }: Clo
         {activeModal?.type === 'COMPANY_INFO' && (
           <CompanyDetailsModal
             company={activeModal.row.company}
+            initialNotes={rows.find(row => row.company.id === activeModal.row.company.id)?.fiscalNotes ?? ''}
             currentUser={currentUser}
             onClose={closeAllModals}
           />
@@ -2489,6 +2488,7 @@ export function Closings({ currentView, onNavigate, currentUser, onLogout }: Clo
             onSelectIndex={setFocusModeIndex}
             popupColumns={popupColumns}
             onSaveColumn={saveColumnValue}
+            onSaveNotes={saveFiscalNotes}
             onOpenObligationModal={handleOpenObligationModal}
             onOpenCompanyInfo={(row) => setActiveModal({ type: 'COMPANY_INFO', row })}
             fiscalUsers={fiscalUsers}

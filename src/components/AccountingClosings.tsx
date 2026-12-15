@@ -27,6 +27,7 @@ import {ColumnHeaderFilter, computeColumnFilterOptions, matchColumnFilterValue} 
 import type {CurrentUser} from '../types/auth';
 import {API_URL as API} from '../api';
 import './AccountingClosings.css';
+import { ClosingNoteButton } from './ClosingNoteButton';
 type Props={currentView:string;onNavigate:(view:string)=>void;currentUser?:CurrentUser|null;onLogout?:()=>void};
 type Row={company:any;closingId:string;columnsData:Record<string,any>;calculatedStatus:string;progressPercent:number};
 type NoteTarget = { row: Row; column: any; kind: 'observation' | 'documentation' };
@@ -1023,17 +1024,12 @@ export function AccountingClosings({currentView,onNavigate,currentUser,onLogout}
           const value = row.columnsData[key];
           if (key === 'cont_observacao') {
             const note = String(value ?? '');
-            const hasNote = note.trim().length > 0;
             return (
               <td key={column.id}>
-                <button
-                  type="button"
-                  className={hasNote ? 'copy-badge-btn accounting-note-present' : 'copy-badge-btn'}
-                  aria-haspopup="dialog"
+                <ClosingNoteButton
+                  note={note}
                   onClick={() => openNotes({ row, column, kind: 'observation' }, note)}
-                >
-                  {hasNote ? 'CONTÉM OBSERVAÇÃO' : '+ Obs'}
-                </button>
+                />
               </td>
             );
           }
@@ -1061,28 +1057,14 @@ export function AccountingClosings({currentView,onNavigate,currentUser,onLogout}
   {companyDetails&&(()=>{
     const activeCompanyRow = rows.find(r => r.company.id === companyDetails.id);
     const notesCol = columns.find(c => (resolveColumnKey(c) || c.id) === 'cont_observacao');
-    const noteKey = notesCol ? (resolveColumnKey(notesCol) || notesCol.id) : 'cont_observacao';
-    const initialNotesValue = activeCompanyRow?.columnsData?.[noteKey] ?? companyDetails.notes ?? '';
     return (
       <CompanyDetailsModal
         company={companyDetails}
         notesLabel="Observações Contábil"
-        initialNotes={initialNotesValue}
-        canEditNotes={activeCompanyRow ? isRowEditable(activeCompanyRow) : false}
+        initialNotes={activeCompanyRow?.columnsData?.cont_observacao ?? ''}
+        canEditNotes={Boolean(activeCompanyRow && notesCol && notesCol.isEditable !== false && isRowEditable(activeCompanyRow))}
         currentUser={currentUser}
-        onSaveNotes={activeCompanyRow && notesCol ? async (newNotes: string) => {
-          await save(activeCompanyRow, notesCol, newNotes);
-          try {
-            await fetch(`${API}/api/companies/${companyDetails.id}/notes`, {
-              method: 'PUT',
-              headers: installmentHeaders(currentUser),
-              body: JSON.stringify({ notes: newNotes, notesScope: 'CONTABIL' })
-            });
-            setCompanyDetails((prev: any) => prev ? { ...prev, notes: newNotes } : prev);
-          } catch {
-            // non-blocking
-          }
-        } : undefined}
+        onSaveNotes={activeCompanyRow && notesCol ? newNotes => save(activeCompanyRow, notesCol, newNotes) : undefined}
         onClose={() => setCompanyDetails(null)}
       />
     );

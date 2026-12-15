@@ -206,6 +206,7 @@ model Company {
   dissidioMonthYear String? // MM/AAAA
   notes             String? @db.Text
   notesScope        String? @default("GERAL") // GERAL, FISCAL, DP, CONTABIL, CUSHMAN
+  fiscalNotes       String? @db.Text
 
   // Suspensão de serviços (aparece nos fechamentos, mas fica bloqueado/somente leitura)
   isSuspended     Boolean   @default(false)

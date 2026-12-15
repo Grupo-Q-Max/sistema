@@ -1,5 +1,4 @@
 import { useState, useEffect } from 'react';
-import { API } from '../api';
 import {
   X,
   Zap,
@@ -22,6 +21,7 @@ import { formatCnpj, formatRegimeLabel, getCertificateStatus } from './CompanyDe
 import { getColumnDeadlineDay, getDeadlineDate, getDeadlineUrgency } from '../config/legalDeadlines';
 import { effectivePopup } from '../config/fiscalPopups';
 import { isFiscalObligationNA } from '../config/fiscalRegimeRules';
+import { showToast } from '../utils/toast';
 import './FiscalFocusDrawer.css';
 
 interface FiscalFocusDrawerProps {
@@ -32,6 +32,7 @@ interface FiscalFocusDrawerProps {
   onSelectIndex: (index: number) => void;
   popupColumns: any[];
   onSaveColumn: (closingId: string, colKey: string, payload: any) => Promise<void>;
+  onSaveNotes: (row: any, notes: string) => Promise<void>;
   onOpenObligationModal: (row: any, colKey: string) => void;
   onOpenCompanyInfo: (row: any) => void;
   fiscalUsers: any[];
@@ -51,6 +52,7 @@ export function FiscalFocusDrawer({
   onSelectIndex,
   popupColumns,
   onSaveColumn,
+  onSaveNotes,
   onOpenObligationModal,
   onOpenCompanyInfo,
   fiscalUsers,
@@ -64,7 +66,7 @@ export function FiscalFocusDrawer({
   const [activePendencyKey, setActivePendencyKey] = useState<string | null>(null);
   const [pendencyReasonDraft, setPendencyReasonDraft] = useState('');
   const [savingKey, setSavingKey] = useState<string | null>(null);
-  const [notesDraft, setNotesDraft] = useState('');
+  const [notesDraft, setNotesDraft] = useState<string | null>(null);
   const [savingNotes, setSavingNotes] = useState(false);
   const [notesSuccess, setNotesSuccess] = useState(false);
   const [copiedCnpj, setCopiedCnpj] = useState(false);
@@ -75,7 +77,7 @@ export function FiscalFocusDrawer({
 
   useEffect(() => {
     if (company) {
-      setNotesDraft(company.notes || '');
+      setNotesDraft(null);
       setActivePendencyKey(null);
       setPendencyReasonDraft('');
       setNotesSuccess(false);
@@ -183,7 +185,8 @@ export function FiscalFocusDrawer({
     const minutes = String(now.getMinutes()).padStart(2, '0');
     const author = currentUser?.name || currentUser?.email || 'Usuário';
     const stamp = `[${day}/${month} ${hours}:${minutes} - ${author}]: `;
-    setNotesDraft(prev => prev ? `${stamp}\n${prev}` : stamp);
+    const text = notesDraft ?? currentRow.fiscalNotes ?? '';
+    setNotesDraft(text ? `${stamp}\n${text}` : stamp);
     setNotesSuccess(false);
   };
 
@@ -191,18 +194,12 @@ export function FiscalFocusDrawer({
     if (!editable) return;
     setSavingNotes(true);
     try {
-      const res = await fetch(`${API}/api/companies/${company.id}/notes`, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-user-id': currentUser?.id || '',
-        },
-        body: JSON.stringify({ notes: notesDraft, notesScope: 'FISCAL' }),
-      });
-      if (res.ok) {
-        setNotesSuccess(true);
-        setTimeout(() => setNotesSuccess(false), 3000);
-      }
+      await onSaveNotes(currentRow, notesDraft ?? currentRow.fiscalNotes ?? '');
+      setNotesDraft(null);
+      setNotesSuccess(true);
+      setTimeout(() => setNotesSuccess(false), 3000);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Erro ao salvar a observação fiscal.', 'error');
     } finally {
       setSavingNotes(false);
     }
@@ -544,7 +541,7 @@ export function FiscalFocusDrawer({
               <button
                 type="button"
                 className="focus-stamp-btn"
-                disabled={!editable}
+                disabled={!editable || savingNotes}
                 onClick={handleInsertStamp}
                 title="Inserir data, hora e seu nome nas observações"
               >
@@ -555,7 +552,7 @@ export function FiscalFocusDrawer({
             </div>
             <textarea
               rows={4}
-              value={notesDraft}
+              value={notesDraft ?? currentRow.fiscalNotes ?? ''}
               disabled={!editable || savingNotes}
               onChange={e => setNotesDraft(e.target.value)}
               placeholder="Digite anotações ou lembretes sobre esta empresa..."

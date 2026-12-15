@@ -30,6 +30,7 @@ import {externalCompaniesExcluded} from '../src/config/installmentCompanies';
 import { resolveAuthenticatedUser, invalidateAuthUserCache, registerInstallments } from './installments';
 import { queryClosingsBySectorAndRange, queryClosingsForDashboard, queryFiscalReinfMap, queryFallbackClosingsForPeriods } from './cleanClosingsSql';
 import { createAccountingYearEngine } from './accountingYear';
+import { hasStoredClosingNote, legacySectorNote, projectClosingNote } from './closingNotes';
 import { ACCOUNTING_API_VERSION, accountingYear, accountingMonth, annualColumnActive, annualValues, accountingProgress } from '../src/config/accountingColumns';
 import { createRolloverEngine, replicatedData, isColumnReplicable, propagateReplicableColumnToFutureMonths, syncAllFutureClosingsWithAnteriorReplicables } from './monthRollover';
 import { formatCompanyCode } from '../src/utils/codeSort';
@@ -78,7 +79,7 @@ const pool = mariadb.createPool({
 });
 
 const adapter = new PrismaMariaDb(pool as any);
-const prisma = new PrismaClient({ adapter }) as any;
+const prisma = new PrismaClient({ adapter, omit: { company: { fiscalNotes: true } } }) as any;
 
 export function getClientIp(req: express.Request): string {
   const forwarded = req.headers['x-forwarded-for'];
@@ -1081,9 +1082,7 @@ app.get('/api/accounting-closings', async (req,res)=>{
     const rows=contabilCompanies.map((company:any)=>{
       const closing=map.get(company.id);const data=sanitizeColumnsData(annualValues(company,year,result.columns,closing?.columnsData||{}));
       for(const column of result.columns)if(column.inputType==='PASSWORD'){const key=resolveColumnKey(column)||column.id;if(data[key])data[key]=decryptPassword(data[key]);}
-      if ((!data.cont_observacao || data.cont_observacao === '') && (company.notesScope === 'CONTABIL' || company.notesScope === 'GERAL' || !company.notesScope)) {
-        data.cont_observacao = company.notes || '';
-      }
+      data.cont_observacao = projectClosingNote(data.cont_observacao, company, 'CONTABIL');
       return {company:{...company,code:formatCompanyCode(company.code)||null,certificatePasswordDecrypted:decryptPassword(company.certificatePassword),ginfessPasswordDecrypted:decryptPassword(company.ginfessPassword),gissOnlinePasswordDecrypted:decryptPassword(company.gissOnlinePassword),sdPasswordDecrypted:decryptPassword(company.sdPassword),nfPasswordDecrypted:decryptPassword(company.nfPassword)},closingId:closing?.id,columnsData:data,...accountingProgress(company,year,result.columns,data)};
     });
     const users=await getSectorResponsibleUsers('CONTABIL',contabilCompanies);
@@ -1112,8 +1111,14 @@ async function saveAccountingColumn(existing:any,columnKey:string,columnValue:an
     if(!requireOpenPeriod(new Date(Date.UTC(year,month-1,1)),res))return;
   }
   const error=validatePayrollValue(column,columnValue);if(error)return res.status(400).json({error});
+  if(columnKey==='cont_observacao'){
+    if(columnValue!=null&&typeof columnValue!=='string')return res.status(400).json({error:'Informe uma observação em texto.'});
+    if(!columnValue?.trim())columnValue=null;
+  }
   const stored={...(existing.columnsData||{}),[columnKey]:column.inputType==='PASSWORD'?(encryptPassword(columnValue)||''):columnValue};
-  const projected=sanitizeColumnsData(annualValues(company,year,columns,stored));const progress=accountingProgress(company,year,columns,projected);
+  const projected=sanitizeColumnsData(annualValues(company,year,columns,stored));
+  projected.cont_observacao = projectClosingNote(projected.cont_observacao, company, 'CONTABIL');
+  const progress=accountingProgress(company,year,columns,projected);
   const updated=await prisma.closing.update({where:{id:existing.id},data:{columnsData:stored,status:progress.calculatedStatus}});
   for(const item of columns)if(item.inputType==='PASSWORD'){const key=resolveColumnKey(item)||item.id;if(projected[key])projected[key]=decryptPassword(projected[key]);}
   broadcastRealtimeEvent('CLOSING_UPDATED', {
@@ -1204,7 +1209,7 @@ app.get('/api/closings', async (req, res) => {
     let [companies, closings, allColumns, distinctPeriods, baseSectorUsers, fiscalReinfMap, appCfg] = await Promise.all([
       prisma.company.findMany({
         where: activeWhere,
-        omit: { legacyData: true },
+        omit: { legacyData: true, fiscalNotes: sector !== 'FISCAL' },
         include: {
           responsibles: {
             where: { sector: sector as any },
@@ -1253,7 +1258,8 @@ app.get('/api/closings', async (req, res) => {
         const cData = (cl.columnsData as Record<string, any>) || {};
         for (const col of replicatingCols) {
           const key = resolveColumnKey(col) || col.id;
-          if (cData[key] === undefined || cData[key] === null || cData[key] === '') {
+          const missing = key === 'dp_observacao' ? !hasStoredClosingNote(cData[key]) : cData[key] == null || cData[key] === '';
+          if (missing) {
             companiesNeedingFallbackIds.add(c.id);
             break;
           }
@@ -1279,7 +1285,8 @@ app.get('/api/closings', async (req, res) => {
         const prev = latestByCompany.get(rc.companyId) || {};
         for (const [k, v] of Object.entries(rc.columnsData as Record<string, any>)) {
           if (k === '_legacy') continue;
-          if (prev[k] === undefined && v !== undefined && v !== null && v !== '') {
+          const available = k === 'dp_observacao' ? hasStoredClosingNote(v) : v != null && v !== '';
+          if (prev[k] === undefined && available) {
             prev[k] = v;
           }
         }
@@ -1320,13 +1327,19 @@ app.get('/api/closings', async (req, res) => {
     const reinfColumn = sector === 'DP'
       ? (allColumns || []).find((col: any) => col.department === 'FISCAL' && (col.columnKey === 'reinf' || /^reinf$/i.test(col.name || ''))) || null
       : null;
-    const rows = companies.map((c: any) => {
+    const rows = companies.map(({ fiscalNotes, ...c }: any) => {
       const closing = closingMap.get(c.id) || null;
       let columnsData = sanitizeColumnsData(closing?.columnsData);
       if (replicatingCols.length > 0) {
         const fallback = latestByCompany.get(c.id);
         for (const col of replicatingCols) {
           const key = resolveColumnKey(col) || col.id;
+          if (key === 'dp_observacao') {
+            if (!hasStoredClosingNote(columnsData[key]) && hasStoredClosingNote(fallback?.[key])) {
+              columnsData[key] = fallback[key];
+            }
+            continue;
+          }
           if (columnsData[key] === undefined || columnsData[key] === null || columnsData[key] === '') {
             if (fallback && fallback[key] !== undefined && fallback[key] !== null && fallback[key] !== '') {
               columnsData[key] = fallback[key];
@@ -1349,13 +1362,14 @@ app.get('/api/closings', async (req, res) => {
           if (column.inputType === 'PASSWORD' && columnsData[key]) columnsData[key] = decryptPassword(columnsData[key]);
         }
         if (columnsData.dp_qtde_funcionarios === undefined && closing?.dashboardMetrics?.employees !== undefined) columnsData.dp_qtde_funcionarios = Number(closing.dashboardMetrics.employees);
-        if ((!columnsData.dp_observacao || columnsData.dp_observacao === '') && (c.notesScope === 'DP' || c.notesScope === 'GERAL' || !c.notesScope)) columnsData.dp_observacao = c.notes || '';
+        columnsData.dp_observacao = projectClosingNote(columnsData.dp_observacao, c, 'DP');
       }
 
       const progress = calculateColumnProgress(progressColumns, columnsData, col => resolveColumnKey(col) || col.columnKey || col.id);
       const {calculatedStatus, progressPercent: percent} = progress;
 
       return {
+        ...(sector === 'FISCAL' ? { fiscalNotes: fiscalNotes ?? legacySectorNote(c, 'FISCAL') } : {}),
         ...(sector === 'DP' ? { fiscalReinf: fiscalReinfMap.get(c.id) || null } : {}),
         company: {
           ...c,
@@ -1430,7 +1444,8 @@ app.get('/api/closings', async (req, res) => {
 app.put('/api/closings/:id/column', async (req, res) => {
   try {
     const { id } = req.params;
-    const { columnKey, columnValue } = req.body;
+    const { columnKey } = req.body;
+    let { columnValue } = req.body;
 
     if (!columnKey) {
       return res.status(400).json({ error: 'columnKey é obrigatório' });
@@ -1464,6 +1479,10 @@ app.put('/api/closings/:id/column', async (req, res) => {
       if (!popupColumn) return res.status(400).json({ error: 'Coluna DP não configurada.' });
       const error = validatePayrollValue(popupColumn, columnValue);
       if (error) return res.status(400).json({ error });
+      if (columnKey === 'dp_observacao') {
+        if (columnValue != null && typeof columnValue !== 'string') return res.status(400).json({ error: 'Informe uma observação em texto.' });
+        if (!columnValue?.trim()) columnValue = null;
+      }
     }
     if (popupColumn && !isColumnActive(popupColumn, new Date(existing.referencePeriod))) return res.status(400).json({ error: 'Esta coluna não está disponível nesta competência.' });
     if (popupColumn?.isEditable === false) return res.status(403).json({ error: 'Esta coluna está configurada como somente leitura.' });
@@ -1540,6 +1559,7 @@ app.put('/api/closings/:id/column', async (req, res) => {
 
     const responseColumnsData = sanitizeColumnsData(updated.columnsData);
     if (existing.type === 'DP') {
+      responseColumnsData.dp_observacao = projectClosingNote(responseColumnsData.dp_observacao, closingCompany, 'DP');
       for (const column of sectorColumns) {
         const key = resolveColumnKey(column) || column.id;
         if (column.inputType === 'PASSWORD' && responseColumnsData[key]) responseColumnsData[key] = decryptPassword(responseColumnsData[key]);
@@ -1835,26 +1855,38 @@ app.put('/api/companies/:id/responsible', async (req, res) => {
   }
 });
 
-// Atualizar observações da empresa (específicas ou gerais)
+// Atualizar observações fiscais ou cadastrais da empresa.
 app.put('/api/companies/:id/notes', async (req, res) => {
   try {
     const { id } = req.params;
     const { notes, notesScope = 'FISCAL' } = req.body;
 
     const actor = await resolveAuthenticatedUser(prisma, req);
-    if (actor) {
-      const targetComp = await prisma.company.findUnique({ where: { id }, include: { responsibles: true } });
-      const checkSector = ['FISCAL', 'DP', 'CONTABIL', 'CUSHMAN'].includes(notesScope) ? (notesScope as any) : null;
-      if (targetComp && !canUserEditCompany(actor, targetComp, checkSector)) {
-        return res.status(403).json({ error: 'Você só pode editar observações das empresas sob sua responsabilidade.' });
+    if (!actor) return res.status(401).json({ error: 'Sessão inválida.' });
+    const targetComp = await prisma.company.findUnique({ where: { id }, include: { responsibles: true } });
+    if (!targetComp) return res.status(404).json({ error: 'Empresa não encontrada.' });
+    const scope = notesScope || 'FISCAL';
+    const checkSector = ['FISCAL', 'DP', 'CONTABIL', 'CUSHMAN'].includes(scope) ? scope : null;
+    if (!canUserEditCompany(actor, targetComp, checkSector)) {
+      return res.status(403).json({ error: 'Você só pode editar observações das empresas sob sua responsabilidade.' });
+    }
+
+    if (scope === 'FISCAL') {
+      if (targetComp.isSuspended || !companyBelongsToSector(targetComp, 'FISCAL')) {
+        return res.status(403).json({ error: 'Esta empresa está bloqueada para edição no Fiscal.' });
       }
+      if (notes != null && typeof notes !== 'string') return res.status(400).json({ error: 'Informe uma observação em texto.' });
+      const fiscalNotes = notes?.trim() ? notes : '';
+      await prisma.company.update({ where: { id }, data: { fiscalNotes }, select: { id: true } });
+      broadcastRealtimeEvent('FISCAL_NOTES_UPDATED', { companyId: id });
+      return res.json({ success: true, fiscalNotes });
     }
 
     const updated = await prisma.company.update({
       where: { id },
       data: {
         notes: notes !== undefined ? notes : null,
-        notesScope: notesScope || 'FISCAL',
+        notesScope: scope,
       },
     });
 
@@ -1862,7 +1894,7 @@ app.put('/api/companies/:id/notes', async (req, res) => {
     broadcastRealtimeEvent('COMPANY_NOTES_UPDATED', {
       companyId: id,
       notes,
-      notesScope: notesScope || 'FISCAL',
+      notesScope: scope,
     });
     res.json({ success: true, company: updated });
   } catch (error) {

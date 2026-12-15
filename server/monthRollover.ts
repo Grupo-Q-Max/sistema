@@ -6,6 +6,7 @@ import { resolveColumnKey } from '../src/config/payrollColumns';
 import { FISCAL_POPUPS } from '../src/config/fiscalPopups';
 import { applyFiscalRegimeRules } from '../src/config/fiscalRegimeRules';
 import { queryClosingsByRangeAllSectors } from './cleanClosingsSql';
+import { hasStoredClosingNote } from './closingNotes';
 
 const SECTORS = ['FISCAL', 'PARCELAMENTO', 'DP', 'CUSHMAN'];
 const owns = (object: Record<string, any>, key: string) => Object.prototype.hasOwnProperty.call(object, key);
@@ -60,6 +61,7 @@ export function replicatedData(
 
     const destKey = aliases.find(alias => owns(target, alias));
     const destVal = destKey ? target[destKey] : undefined;
+    if (key === 'dp_observacao' && !hasStoredClosingNote(value)) continue;
 
     // Se o valor não existe no mês destino, replica sempre
     if (destVal === undefined) {
@@ -69,7 +71,9 @@ export function replicatedData(
 
     // Se já existe no destino:
     // Se overwriteReplicating for true, ou se o destino estava vazio/zerado e a fonte tem valor preenchido:
-    const destIsEmpty = destVal === null || destVal === '' || (key === 'dp_qtde_funcionarios' && (destVal === 0 || destVal === '0'));
+    const destIsEmpty = key === 'dp_observacao'
+      ? !hasStoredClosingNote(destVal)
+      : destVal === null || destVal === '' || (key === 'dp_qtde_funcionarios' && (destVal === 0 || destVal === '0'));
     if (overwriteReplicating || destIsEmpty) {
       if (JSON.stringify(destVal) !== JSON.stringify(value)) {
         copied[key] = structuredClone(value);

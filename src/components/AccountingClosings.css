@@ -9,18 +9,6 @@
 .accounting-month.collection .payroll-input-cell select { color: #facc15; border-color: rgba(234,179,8,.35); background: rgba(234,179,8,.1); }
 .accounting-not-client { min-width: 168px; cursor: default; }
 
-.copy-badge-btn.accounting-note-present {
-  background: rgba(129, 140, 248, 0.15);
-  border-color: rgba(129, 140, 248, 0.35);
-  color: #e0e7ff;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.copy-badge-btn.accounting-note-present:hover {
-  background: rgba(129, 140, 248, 0.25);
-}
-
 #root .closing-modal-content.accounting-notes-modal {
   width: min(760px, 100%);
 }

@@ -24,6 +24,7 @@ import { ColumnHeaderFilter, computeColumnFilterOptions, matchColumnFilterValue 
 import { usePresence } from '../hooks/usePresence';
 import './Closings.css';
 import './PayrollClosings.css';
+import { ClosingNoteButton } from './ClosingNoteButton';
 
 type Props = { currentView: string; onNavigate: (view: string) => void; currentUser?: CurrentUser | null; onLogout?: () => void };
 type PayrollRow = { company: any; closingId: string; columnsData: Record<string, any>; calculatedStatus: string; progressPercent: number; fiscalReinf: any };
@@ -484,9 +485,10 @@ export function PayrollClosings({ currentView, onNavigate, currentUser, onLogout
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Erro ao salvar campo.');
       if (currentPeriodKey.current === capturedPeriod) {
+        const savedValue = key === 'dp_observacao' ? data.closing?.columnsData?.[key] ?? '' : value;
         setRows(prev => prev.map(item => item.closingId === row.closingId ? {
           ...item,
-          columnsData: { ...item.columnsData, [key]: value },
+          columnsData: { ...item.columnsData, [key]: savedValue },
           calculatedStatus: data.closing?.status || item.calculatedStatus,
           progressPercent: data.closing?.progressPercent ?? item.progressPercent
         } : item));
@@ -1316,11 +1318,10 @@ export function PayrollClosings({ currentView, onNavigate, currentUser, onLogout
                                       );
                                     }
                                     if (key === 'dp_observacao') {
+                                      const note = String(row.columnsData[key] ?? '');
                                       return (
                                         <td key={column.id} onContextMenu={handleCellContextMenu}>
-                                          <button type="button" className="copy-badge-btn" style={{ background: row.columnsData[key] ? 'rgba(99, 102, 241, 0.15)' : undefined }} title={row.columnsData[key] || 'Observação do DP'} onClick={() => { setNotesDialog({ row, column }); setNotesDraft(String(row.columnsData[key] ?? '')); setNotesError(''); }}>
-                                            {row.columnsData[key] ? String(row.columnsData[key]).slice(0, 16) + (String(row.columnsData[key]).length > 16 ? '...' : '') : '+ Obs'}
-                                          </button>
+                                          <ClosingNoteButton note={note} onClick={() => { setNotesDialog({ row, column }); setNotesDraft(note); setNotesError(''); }} />
                                         </td>
                                       );
                                     }
@@ -1362,29 +1363,14 @@ export function PayrollClosings({ currentView, onNavigate, currentUser, onLogout
     {companyDetails && (() => {
       const activeCompanyRow = rows.find(r => r.company.id === companyDetails.id);
       const notesCol = columns.find(c => (resolveColumnKey(c) || c.id) === 'dp_observacao');
-      const noteKey = notesCol ? (resolveColumnKey(notesCol) || notesCol.id) : 'dp_observacao';
-      const initialNotesValue = activeCompanyRow?.columnsData?.[noteKey] ?? companyDetails.notes ?? '';
       return (
         <CompanyDetailsModal
           company={companyDetails}
           currentUser={currentUser}
           notesLabel="Observações do DP"
-          initialNotes={initialNotesValue}
-          canEditNotes={activeCompanyRow ? isRowEditable(activeCompanyRow) : false}
-          onSaveNotes={activeCompanyRow && notesCol ? async (newNotes: string) => {
-            await enqueueSave(activeCompanyRow, notesCol, newNotes);
-            try {
-              await fetch(`${API}/api/companies/${companyDetails.id}/notes`, {
-                method: 'PUT',
-                headers: {
-                  'Content-Type': 'application/json',
-                  'x-user-id': currentUser?.id || '',
-                },
-                body: JSON.stringify({ notes: newNotes, notesScope: 'DP' }),
-              });
-            } catch {}
-            setCompanyDetails((prev: any) => prev ? { ...prev, notes: newNotes } : prev);
-          } : undefined}
+          initialNotes={activeCompanyRow?.columnsData?.dp_observacao ?? ''}
+          canEditNotes={Boolean(activeCompanyRow && notesCol && notesCol.isEditable !== false && isRowEditable(activeCompanyRow))}
+          onSaveNotes={activeCompanyRow && notesCol ? newNotes => enqueueSave(activeCompanyRow, notesCol, newNotes) : undefined}
           onClose={() => setCompanyDetails(null)}
         />
       );

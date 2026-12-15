@@ -112,9 +112,9 @@ export function FocusModeModal({ isOpen, onClose, rows, onCompleteClosing }: Foc
                 </div>
               </div>
 
-              {currentRow.company?.notes && (
+              {currentRow.fiscalNotes?.trim() && (
                 <div style={{ background: '#0f172a', padding: '0.75rem', borderRadius: '8px', borderLeft: '3px solid #38bdf8', fontSize: '0.8125rem', color: '#cbd5e1' }}>
-                  <strong>Atenção:</strong> {currentRow.company.notes}
+                  <strong>Atenção:</strong> {currentRow.fiscalNotes}
                 </div>
               )}
 
