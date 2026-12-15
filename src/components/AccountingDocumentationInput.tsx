@@ -1,70 +1,47 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { FileCheck2, FileWarning, FileText } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { FileCheck2, FileWarning, FileText, NotebookPen } from 'lucide-react';
 import {
-  formatAccountingDocumentation,
+  DOCUMENTATION_OPTIONS,
   parseAccountingDocumentation,
   type AccountingDocumentationStatus,
 } from '../config/accountingColumns';
 
 interface Props {
-  value: any;
+  value: unknown;
   disabled?: boolean;
   onSave: (nextVal: string) => Promise<void>;
+  onOpenNote: (note: string) => void;
   ariaLabel?: string;
 }
 
-export function AccountingDocumentationInput({ value, disabled, onSave, ariaLabel }: Props) {
+export function AccountingDocumentationInput({ value, disabled, onSave, onOpenNote, ariaLabel }: Props) {
   const parsed = useMemo(() => parseAccountingDocumentation(value), [value]);
-  const [status, setStatus] = useState<AccountingDocumentationStatus>(parsed.status);
-  const [noteDraft, setNoteDraft] = useState(parsed.note);
-  const [saving, setSaving] = useState(false);
+  const [savingStatus, setSavingStatus] = useState<AccountingDocumentationStatus | null>(null);
   const [error, setError] = useState('');
-  const noteInputRef = useRef<HTMLTextAreaElement>(null);
-  const lastSavedVal = useRef<string>(formatAccountingDocumentation(parsed.status, parsed.note));
+  const saving = savingStatus !== null;
+  const status = savingStatus ?? parsed.status;
 
-  useEffect(() => {
-    setStatus(parsed.status);
-    setNoteDraft(parsed.note);
-    lastSavedVal.current = formatAccountingDocumentation(parsed.status, parsed.note);
-  }, [value, parsed.status, parsed.note]);
+  function openNote() {
+    setError('');
+    onOpenNote(parsed.note);
+  }
 
-  async function persist(nextStatus: AccountingDocumentationStatus, nextNote: string) {
-    const finalVal = formatAccountingDocumentation(
-      nextStatus,
-      nextStatus === 'PARTICULARIDADE' ? nextNote : ''
-    );
-    if (finalVal === lastSavedVal.current) return;
-    lastSavedVal.current = finalVal;
-    setSaving(true);
+  async function handleStatusChange(nextStatus: AccountingDocumentationStatus) {
+    if (nextStatus === 'PARTICULARIDADE') {
+      openNote();
+      return;
+    }
+    if (nextStatus === parsed.status) return;
+
+    setSavingStatus(nextStatus);
     setError('');
     try {
-      await onSave(finalVal);
+      await onSave(nextStatus);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erro ao salvar documentação');
     } finally {
-      setSaving(false);
+      setSavingStatus(null);
     }
-  }
-
-  async function handleStatusChange(nextRaw: string) {
-    const nextStatus = (
-      ['CADASTRADO ONVIO', 'PENDENTE', 'PARTICULARIDADE'].includes(nextRaw) ? nextRaw : ''
-    ) as AccountingDocumentationStatus;
-    setStatus(nextStatus);
-
-    if (nextStatus !== 'PARTICULARIDADE') {
-      setNoteDraft('');
-      await persist(nextStatus, '');
-      return;
-    }
-
-    await persist(nextStatus, noteDraft);
-    requestAnimationFrame(() => noteInputRef.current?.focus());
-  }
-
-  async function handleNoteBlur(targetNote: string) {
-    if (status !== 'PARTICULARIDADE') return;
-    await persist('PARTICULARIDADE', targetNote);
   }
 
   const statusClass =
@@ -91,35 +68,25 @@ export function AccountingDocumentationInput({ value, disabled, onSave, ariaLabe
           value={status}
           disabled={disabled || saving}
           aria-label={ariaLabel || 'Documentação'}
-          onChange={(e) => void handleStatusChange(e.target.value)}
+          onChange={(e) => void handleStatusChange(e.target.value as AccountingDocumentationStatus)}
         >
           <option value="">Selecione...</option>
-          <option value="CADASTRADO ONVIO">CADASTRADO ONVIO</option>
-          <option value="PENDENTE">PENDENTE</option>
-          <option value="PARTICULARIDADE">PARTICULARIDADE</option>
+          {DOCUMENTATION_OPTIONS.map(option => <option key={option} value={option}>{option}</option>)}
         </select>
+        {status === 'PARTICULARIDADE' && (
+          <button
+            type="button"
+            className="copy-badge-btn accounting-doc-note-button"
+            aria-label="Abrir particularidade"
+            aria-haspopup="dialog"
+            title="Abrir particularidade"
+            disabled={saving}
+            onClick={openNote}
+          >
+            <NotebookPen size={15} />
+          </button>
+        )}
       </div>
-
-      {status === 'PARTICULARIDADE' && (
-        <div className="accounting-doc-note-box">
-          <textarea
-            ref={noteInputRef}
-            rows={2}
-            className="accounting-doc-note-textarea"
-            value={noteDraft}
-            placeholder="Descreva a particularidade..."
-            disabled={disabled || saving}
-            onChange={(e) => setNoteDraft(e.target.value)}
-            onBlur={(e) => void handleNoteBlur(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
-                e.currentTarget.blur();
-              }
-            }}
-            title={noteDraft || 'Informe a particularidade desta empresa'}
-          />
-        </div>
-      )}
 
       {saving && <span className="accounting-input-hint saving">Salvando...</span>}
       {error && (
