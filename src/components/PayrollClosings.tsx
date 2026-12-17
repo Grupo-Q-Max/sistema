@@ -21,6 +21,7 @@ import { compareCodes, formatCompanyCode } from '../utils/codeSort';
 import { canUserEditCompany, canUserViewCompany, isUserResponsibleForCompany, companyBelongsToSector } from '../config/companyPermissions';
 import { installmentHeaders } from '../config/installments';
 import { ColumnHeaderFilter, computeColumnFilterOptions, matchColumnFilterValue } from './ColumnHeaderFilter';
+import { computeClosingNoteFilterOptions, matchesClosingNoteFilter } from '../utils/closingNoteFilters';
 import { usePresence } from '../hooks/usePresence';
 import './Closings.css';
 import './PayrollClosings.css';
@@ -447,8 +448,14 @@ export function PayrollClosings({ currentView, onNavigate, currentUser, onLogout
     let matchColFilters = true;
     for (const [colKey, filterVal] of Object.entries(columnFilters)) {
       if (!filterVal || filterVal === 'ALL') continue;
-      const val = row.columnsData?.[colKey];
-      if (!matchColumnFilterValue(val, filterVal)) {
+      const val =
+        colKey === 'dp_reinf_fiscal'
+          ? reinfAppearance(row.fiscalReinf).label
+          : row.columnsData?.[colKey];
+      const matches = colKey === 'dp_observacao'
+        ? matchesClosingNoteFilter(val, filterVal)
+        : matchColumnFilterValue(val, filterVal);
+      if (!matches) {
         matchColFilters = false;
         break;
       }
@@ -1173,7 +1180,18 @@ export function PayrollClosings({ currentView, onNavigate, currentUser, onLogout
                             {columns.map(column => {
                               const colKey = resolveColumnKey(column) || column.id;
                               const activeColFilter = columnFilters[colKey] || 'ALL';
-                              const options = computeColumnFilterOptions(scopedRows, r => r.columnsData?.[colKey]);
+                              const options = colKey === 'dp_observacao'
+                                ? computeClosingNoteFilterOptions(scopedRows, row => row.columnsData?.[colKey])
+                                : colKey === 'dp_reinf_fiscal'
+                                  ? computeColumnFilterOptions(
+                                      scopedRows,
+                                      row => reinfAppearance(row.fiscalReinf).label,
+                                      {
+                                        allLabel: 'Todos',
+                                        customOptionsOrder: ['Pendente', 'PENDÊNCIA', 'S/ MOV (API)', 'OK - S/ MOV', 'N/A'],
+                                      }
+                                    )
+                                  : computeColumnFilterOptions(scopedRows, row => row.columnsData?.[colKey]);
                               return (
                                 <th key={column.id} title={visibilitySummary(column)}>
                                   <div className="th-header-cell">
