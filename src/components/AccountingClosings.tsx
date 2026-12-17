@@ -1,8 +1,7 @@
 import {AccountingMonthsModal} from './AccountingMonthsModal';
-import {ClosingProgressDetails} from './ClosingProgressDetails';
 import {groupAccountingColumns,buildClosingProgress,summarizeClosingProgress} from '../config/closingProgress';
 import {useEffect,useMemo,useRef,useState,useDeferredValue} from 'react';
-import {Building2,FileCheck,CheckCircle2,Clock,AlertCircle,Sparkles,Search,ChevronLeft,ChevronRight,ExternalLink,AlertTriangle,Copy,RefreshCw,LockKeyhole,X,Users,BarChart3,Calendar,PauseCircle,Flag} from 'lucide-react';
+import {Building2,FileCheck,CheckCircle2,Clock,AlertCircle,Sparkles,Search,ChevronLeft,ChevronRight,ExternalLink,Copy,RefreshCw,LockKeyhole,X,Users,BarChart3,Calendar,PauseCircle,Flag} from 'lucide-react';
 import {Sidebar} from './Sidebar';
 import {FilterPresetsBar} from './FilterPresetsBar';
 import {CompanyDetailsModal,getCertificateStatus,formatCnpj,formatRegimeLabel} from './CompanyDetailsModal';
@@ -31,7 +30,7 @@ import { ClosingNoteButton } from './ClosingNoteButton';
 type Props={currentView:string;onNavigate:(view:string)=>void;currentUser?:CurrentUser|null;onLogout?:()=>void};
 type Row={company:any;closingId:string;columnsData:Record<string,any>;calculatedStatus:string;progressPercent:number};
 type NoteTarget = { row: Row; column: any; kind: 'observation' | 'documentation' };
-export const ACCOUNTING_HEADERS=['Código','Empresa / Certificado','Grupo','Responsável','CNPJ','Situação','Tributação'];
+export const ACCOUNTING_HEADERS=['Código','Empresa','Grupo','Responsável','CNPJ','Tributação'];
 function monthClass(value:any){
   const str = typeof value === 'object' && value !== null ? (value.status || value.label || '') : String(value || '');
   return str.startsWith('OK - FINALIZADO') ? 'done'
@@ -41,7 +40,7 @@ function monthClass(value:any){
     : 'pending';
 }
 export function AccountingClosings({currentView,onNavigate,currentUser,onLogout}:Props){
-  const [progressOpen,setProgressOpen]=useState(false);const [monthsClosingId,setMonthsClosingId]=useState('');
+  const [monthsClosingId,setMonthsClosingId]=useState('');
   const [year,setYear]=useState(()=>accountingYear());
   const latestPeriod=useCompetenceCalendar();
   const latestYear=new Date(Date.UTC(latestPeriod.getUTCFullYear(),latestPeriod.getUTCMonth()+1,1)).getUTCFullYear();
@@ -100,7 +99,7 @@ export function AccountingClosings({currentView,onNavigate,currentUser,onLogout}
     window.addEventListener('app-realtime-update',handleRealtime);
     return()=>window.removeEventListener('app-realtime-update',handleRealtime);
   },[year,canView]);
-  useEffect(()=>{setNotes(null);setCompanyDetails(null);setMonthsClosingId('');setProgressOpen(false);setOpenHeaderFilter(null);setMonthStatusFilter('ALL');setColumnFilters({});},[year]);
+  useEffect(()=>{setNotes(null);setCompanyDetails(null);setMonthsClosingId('');setOpenHeaderFilter(null);setMonthStatusFilter('ALL');setColumnFilters({});},[year]);
   useEffect(()=>{const close=(event:KeyboardEvent)=>{if(event.key==='Escape'){setCompanyDetails(null);if(!noteSaving)setNotes(null);}};window.addEventListener('keydown',close);return()=>window.removeEventListener('keydown',close);},[noteSaving]);
   useEffect(()=>{
     if(!openHeaderFilter)return;
@@ -463,31 +462,24 @@ export function AccountingClosings({currentView,onNavigate,currentUser,onLogout}
         { label: 'Progresso (Campos)', value: summary.overallPercent + '%', kind: 'percent', Icon: Sparkles },
         { label: 'Progresso (Empresas)', value: (summary.total ? Math.round(summary.completed / summary.total * 100) : 0) + '%', kind: 'percent', Icon: Building2 }
       ].map(({ label, value, kind, Icon, status }) => {
-        const isClickable = Boolean(status) || kind === 'percent';
+        const isClickable = Boolean(status);
         const isActive = status && status !== 'ALL' && statusFilter === status;
         return (
           <div
-            className={`closing-stat-card ${kind === 'percent' ? 'progress-clickable' : isClickable ? 'stat-clickable' : ''} ${isActive ? `stat-active ${kind}` : ''}`}
+            className={`closing-stat-card ${isClickable ? 'stat-clickable' : ''} ${isActive ? `stat-active ${kind}` : ''}`}
             key={label}
             role={isClickable ? 'button' : undefined}
             tabIndex={isClickable ? 0 : undefined}
-            aria-expanded={kind === 'percent' ? progressOpen : undefined}
-            title={status ? (status === 'ALL' ? 'Clique para mostrar todas' : `Clique para filtrar apenas empresas ${label.toLowerCase()}`) : kind === 'percent' ? 'Clique para ver detalhes do progresso' : undefined}
+            title={status ? (status === 'ALL' ? 'Clique para mostrar todas' : `Clique para filtrar apenas empresas ${label.toLowerCase()}`) : undefined}
             onClick={() => {
-              if (kind === 'percent') {
-                setProgressOpen(v => !v);
-              } else if (status) {
+              if (status) {
                 setStatusFilter(prev => prev === status ? 'ALL' : (status as any));
               }
             }}
             onKeyDown={event => {
-              if (['Enter', ' '].includes(event.key)) {
+              if (['Enter', ' '].includes(event.key) && status) {
                 event.preventDefault();
-                if (kind === 'percent') {
-                  setProgressOpen(v => !v);
-                } else if (status) {
-                  setStatusFilter(prev => prev === status ? 'ALL' : (status as any));
-                }
+                setStatusFilter(prev => prev === status ? 'ALL' : (status as any));
               }
             }}
           >
@@ -609,7 +601,6 @@ export function AccountingClosings({currentView,onNavigate,currentUser,onLogout}
         </div>
       </div>
 
-      <ClosingProgressDetails rows={scopedRows} columns={columns} sector="CONTABIL" period={new Date(Date.UTC(year,0,1))} latest={latestPeriod} open={progressOpen} onToggle={()=>setProgressOpen(value=>!value)} loading={loading}/>
       <div className="closings-toolbar"><div className="closings-search-box"><Search size={18} color="#94a3b8"/><input aria-label="Buscar empresa" value={search} onChange={event=>setSearch(event.target.value)} placeholder="Buscar por código, empresa, CNPJ, grupo ou cidade..."/></div><div className="closings-filters">
         <label className="checkbox-label filter-my-companies" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, margin: 0, padding: '0 8px', cursor: 'pointer', userSelect: 'none', fontSize: 13, color: '#cbd5e1' }}>
           <input
@@ -757,7 +748,6 @@ export function AccountingClosings({currentView,onNavigate,currentUser,onLogout}
           const isCompany = index === 1;
           const isGroup = label === 'Grupo';
           const isResponsible = label === 'Responsável';
-          const isSituation = label === 'Situação';
           const isRegime = label === 'Tributação';
 
           return (
@@ -782,19 +772,16 @@ export function AccountingClosings({currentView,onNavigate,currentUser,onLogout}
                       {label}<span>{sort.key === 'name' ? (sort.asc ? '▲' : '▼') : '⇅'}</span>
                     </button>
                     <ColumnHeaderFilter
-                      columnKey="header-cert"
-                      label="Certificado"
-                      activeFilter={certFilter}
-                      onFilterChange={setCertFilter}
+                      columnKey="header-situation"
+                      label="Situação"
+                      activeFilter={situation}
+                      onFilterChange={setSituation}
                       openHeaderFilter={openHeaderFilter}
                       setOpenHeaderFilter={setOpenHeaderFilter}
                       options={[
-                        { value: 'ALL', label: 'Certificados: Todos', count: scopedRows.length },
-                        { value: 'HAS_CERT', label: 'Com certificado', count: scopedRows.filter(r => r.company.hasClientCertificate).length },
-                        { value: 'NO_CERT', label: 'Sem certificado', count: scopedRows.filter(r => !r.company.hasClientCertificate).length },
-                        { value: 'EXPIRING', label: 'Vencendo ou Vencidos', count: scopedRows.filter(r => { const c = r.company.hasClientCertificate ? getCertificateStatus(r.company.certificateExpiration) : null; return c?.status === 'EXPIRED' || c?.status === 'WARNING'; }).length },
-                        { value: 'EXPIRED', label: 'Apenas Vencidos', count: scopedRows.filter(r => { const c = r.company.hasClientCertificate ? getCertificateStatus(r.company.certificateExpiration) : null; return c?.status === 'EXPIRED'; }).length },
-                        { value: 'OK', label: 'Válidos (> 30 dias)', count: scopedRows.filter(r => { const c = r.company.hasClientCertificate ? getCertificateStatus(r.company.certificateExpiration) : null; return c?.status === 'OK'; }).length },
+                        { value: 'ALL', label: 'Situação: Todas', count: scopedRows.length },
+                        { value: 'ACTIVE', label: 'Ativas', count: scopedRows.filter(r => !left(r.company)).length },
+                        { value: 'LEFT', label: 'Saíram no ano', count: scopedRows.filter(r => left(r.company)).length },
                       ]}
                     />
                   </>
@@ -831,23 +818,6 @@ export function AccountingClosings({currentView,onNavigate,currentUser,onLogout}
                         noneLabel: 'Não atribuído',
                         valueLabels: Object.fromEntries(contabilUsers.map(u => [u.id, u.name || u.email]))
                       })}
-                    />
-                  </>
-                ) : isSituation ? (
-                  <>
-                    <span>{label}</span>
-                    <ColumnHeaderFilter
-                      columnKey="header-situation"
-                      label="Situação"
-                      activeFilter={situation}
-                      onFilterChange={setSituation}
-                      openHeaderFilter={openHeaderFilter}
-                      setOpenHeaderFilter={setOpenHeaderFilter}
-                      options={[
-                        { value: 'ALL', label: 'Situação: Todas', count: scopedRows.length },
-                        { value: 'ACTIVE', label: 'Ativas', count: scopedRows.filter(r => !left(r.company)).length },
-                        { value: 'LEFT', label: 'Saíram no ano', count: scopedRows.filter(r => left(r.company)).length },
-                      ]}
                     />
                   </>
                 ) : isRegime ? (
@@ -983,7 +953,7 @@ export function AccountingClosings({currentView,onNavigate,currentUser,onLogout}
             </th>
           );
         })}
-      </tr></thead><tbody>{!filtered.length?<tr><td colSpan={7 + visibleColumns.length} className="payroll-empty">Nenhuma empresa encontrada neste ano.</td></tr>:filtered.map(row=>{const company=row.company;const certificate=company.hasClientCertificate?getCertificateStatus(company.certificateExpiration):null;return <tr key={row.closingId} className={company.isSuspended ? 'closing-row-suspended' : ''}>
+      </tr></thead><tbody>{!filtered.length?<tr><td colSpan={6 + visibleColumns.length} className="payroll-empty">Nenhuma empresa encontrada neste ano.</td></tr>:filtered.map(row=>{const company=row.company;return <tr key={row.closingId} className={company.isSuspended ? 'closing-row-suspended' : ''}>
         <td className="sticky-col-code">
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <input
@@ -1001,7 +971,7 @@ export function AccountingClosings({currentView,onNavigate,currentUser,onLogout}
             <span style={{fontWeight:600,color:'#94a3b8'}}>{formatCompanyCode(company.code)||'—'}</span>
           </div>
         </td>
-        <td className="sticky-col-company"><div className="company-cell-wrapper"><button className="company-interactive-link" onClick={()=>setCompanyDetails(company)}><div className="company-link-left"><Building2 size={16} color="#818cf8"/><span>{company.name}</span>{company.isSuspended&&<span className="badge-suspended" title={`Serviços Suspensos: ${company.suspendedReason||'Sem motivo informado'}`}><PauseCircle size={10} style={{marginRight:3}}/>SUSPENSO</span>}</div><div className="company-link-icon-chip"><span>Ver Dados</span><ExternalLink size={10}/></div></button>{company.tradeName&&<div className="company-cell-trade">{company.tradeName}</div>}{certificate&&<button className={`cert-warning-tag ${certificate.status==='EXPIRED'?'expired':''}`} onClick={()=>setCompanyDetails(company)}><AlertTriangle size={12}/>{certificate.label}</button>}</div></td>
+        <td className="sticky-col-company"><div className="company-cell-wrapper"><button className="company-interactive-link" onClick={()=>setCompanyDetails(company)}><div className="company-link-left"><Building2 size={16} color="#818cf8"/><span>{company.name}</span>{company.isSuspended&&<span className="badge-suspended" title={`Serviços Suspensos: ${company.suspendedReason||'Sem motivo informado'}`}><PauseCircle size={10} style={{marginRight:3}}/>SUSPENSO</span>}</div><div className="company-link-icon-chip"><span>Ver Dados</span><ExternalLink size={10}/></div></button>{company.tradeName&&<div className="company-cell-trade">{company.tradeName}</div>}<div style={{marginTop:4}}><span className={`status-badge ${left(company)?'pending':'completed'}`} style={{fontSize:'10px',padding:'2px 8px'}}>{left(company)?`Saiu em ${new Date(company.exitDate).toLocaleDateString('pt-BR',{timeZone:'UTC'})}`:'Ativa'}</span></div></div></td>
         <td>{company.groupName ? <span className="group-badge" style={{ padding: '2px 8px', borderRadius: '4px', background: 'rgba(99, 102, 241, 0.1)', color: '#a5b4fc', fontSize: '12px', fontWeight: 500, whiteSpace: 'nowrap' }}>{company.groupName}</span> : <span style={{ color: '#64748b' }}>—</span>}</td>
         <td>
           {isPrivileged ? (
@@ -1016,7 +986,6 @@ export function AccountingClosings({currentView,onNavigate,currentUser,onLogout}
           )}
         </td>
         <td><button className="copy-badge-btn" title="Copiar CNPJ" onClick={()=>{void navigator.clipboard.writeText(company.cnpj||'').then(()=>setCopied('CNPJ copiado!')).catch(()=>setError('Não foi possível copiar.'));}}>{formatCnpj(company.cnpj||'')}<Copy size={12}/></button></td>
-        <td><span className={`status-badge ${left(company)?'pending':'completed'}`}>{left(company)?`Saiu em ${new Date(company.exitDate).toLocaleDateString('pt-BR',{timeZone:'UTC'})}`:'Ativa'}</span></td>
         <td><span className={`tax-regime-pill ${company.taxRegime==='SIMPLES_NACIONAL'||company.taxRegime==='SIMPLES_NACIONAL_HIBRIDO'?'simples':company.taxRegime?.includes('PRESUMIDO')?'presumido':company.taxRegime?.includes('REAL')?'real':company.taxRegime==='MEI'?'mei':''}`}>{formatRegimeLabel(company.taxRegime||'')}</span></td>
         {visibleColumns.map(column=>{
           if(column.isMonthsGroup){const values=column.months.map((monthColumn:any)=>row.columnsData[resolveColumnKey(monthColumn)||monthColumn.id]).filter((value:any)=>value!==NOT_CLIENT);const done=values.filter((value:any)=>['OK - FINALIZADO','SEM MOVIMENTO'].includes(parseMonthValue(value).status)).length;return <td key={column.id}><button type="button" className="accounting-months-button" onClick={()=>setMonthsClosingId(row.closingId)} aria-label={`Ver meses de ${company.name}`}><strong>Meses · {year}</strong><small>{values.length?`${done} / ${values.length} meses concluídos · abrir`:'Não é cliente no período · abrir'}</small></button></td>;}
